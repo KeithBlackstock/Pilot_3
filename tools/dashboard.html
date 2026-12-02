@@ -165,7 +165,7 @@
   <section class="card">
     <h2>Blackbox</h2>
     <button class="primary" id="btn-blackbox">Record 60 seconds</button>
-    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, and barometric altitude to a CSV file.</div>
+    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, and S1/S4 servo outputs to a CSV file.</div>
   </section>
 
   <section class="card">
@@ -484,7 +484,7 @@ function finishBlackbox() {
     return;
   }
 
-  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m"];
+  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us"];
   const csv = [header, ...capture.rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   const samples = capture.rows.length;
   const partial = capture.disconnected || capture.gaps;
@@ -509,7 +509,7 @@ function captureBlackbox(m) {
     ((now - blackbox.startedAt) / 1000).toFixed(3), m.seq,
     m.pitch_deg, attitudeActive ? m.pitch_target_deg : "",
     m.roll_deg, attitudeActive ? m.roll_target_deg : "", m.heading_deg,
-    m.ground_speed_mps, m.baro_altitude_m,
+    m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us,
   ]);
 }
 
