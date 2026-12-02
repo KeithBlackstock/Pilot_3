@@ -47,6 +47,18 @@ from pilot3_swd_probe import Ocd
 PAGE_PATH = Path(__file__).resolve().parent / "dashboard.html"
 BLACKBOX_PATH = Path(__file__).resolve().parent.parent / "logs" / "pilot3_blackbox.csv"
 
+
+def _next_blackbox_path():
+    """Return one past the highest existing numbered Blackbox capture."""
+    prefix = f"{BLACKBOX_PATH.stem}_"
+    indices = []
+    for path in BLACKBOX_PATH.parent.glob(f"{prefix}*.csv"):
+        suffix = path.stem[len(prefix):]
+        if suffix.isdigit():
+            indices.append(int(suffix))
+    return BLACKBOX_PATH.with_name(f"{prefix}{max(indices, default=0) + 1}.csv")
+
+
 # OpenOCD supervision (see module docstring). Same binary and args as
 # pilot3.bat.
 OPENOCD_EXE = Path(r"C:\Users\goats\AppData\Local\Microsoft\WinGet\Packages\xpack-dev-tools.openocd-xpack_Microsoft.Winget.Source_8wekyb3d8bbwe\xpack-openocd-0.12.0-7\bin\openocd.exe")
@@ -414,9 +426,11 @@ class Controller:
             if not isinstance(csv_text, str) or not csv_text.strip():
                 raise ValueError("empty Blackbox capture")
             BLACKBOX_PATH.parent.mkdir(parents=True, exist_ok=True)
-            with BLACKBOX_PATH.open("w", encoding="utf-8", newline="") as f:
+            path = _next_blackbox_path()
+            with path.open("x", encoding="utf-8", newline="") as f:
                 f.write(csv_text)
             self.hub.broadcast({"type": "blackbox_saved", "ok": True,
+                                "filename": path.name,
                                 "samples": msg.get("samples"),
                                 "partial": bool(msg.get("partial"))}, sticky=False)
         except (OSError, ValueError) as e:

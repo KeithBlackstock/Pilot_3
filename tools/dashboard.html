@@ -461,7 +461,7 @@ function updateCruiseState(ch) {
   el.textContent = on ? "engaged (CH5 high) — motor is LIVE" : "off — stick throttle";
 }
 
-// ---- Blackbox: record fresh telemetry, then overwrite the server CSV ----
+// ---- Blackbox: record fresh telemetry, then save a numbered server CSV ----
 const BLACKBOX_DURATION_MS = 60000;
 const blackboxBtn = document.getElementById("btn-blackbox");
 const blackboxNoteEl = document.getElementById("blackbox-note");
@@ -493,7 +493,7 @@ function finishBlackbox() {
     blackboxNote("Capture complete, but the dashboard server is disconnected; CSV was not saved.", true);
     return;
   }
-  blackboxNote("Saving capture to logs/pilot3_blackbox.csv…");
+  blackboxNote("Saving capture…");
 }
 
 function captureBlackbox(m) {
@@ -540,7 +540,7 @@ function update(m) {
   if (m.type === "blackbox_saved") {
     blackboxBtn.disabled = false;
     blackboxNote(m.ok
-      ? `${m.partial ? "Partial capture" : "Capture"} saved to logs/pilot3_blackbox.csv (${m.samples} samples).`
+      ? `${m.partial ? "Partial capture" : "Capture"} saved to logs/${m.filename} (${m.samples} samples).`
       : `Blackbox save failed: ${m.error}`, !m.ok || m.partial);
     return;
   }
