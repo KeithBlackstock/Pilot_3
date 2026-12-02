@@ -165,7 +165,7 @@
   <section class="card">
     <h2>Blackbox</h2>
     <button class="primary" id="btn-blackbox">Record 60 seconds</button>
-    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, and S1/S4 servo outputs to a CSV file.</div>
+    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, S1/S4 servo outputs, and GPS position to a CSV file.</div>
   </section>
 
   <section class="card">
@@ -484,7 +484,7 @@ function finishBlackbox() {
     return;
   }
 
-  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us"];
+  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "gps_lat_deg", "gps_lon_deg"];
   const csv = [header, ...capture.rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   const samples = capture.rows.length;
   const partial = capture.disconnected || capture.gaps;
@@ -505,11 +505,14 @@ function captureBlackbox(m) {
   // Direct mode has no angle target; leave those cells blank rather than
   // confusing the firmware's direct-mode zero placeholder with level flight.
   const attitudeActive = m.ibus_ch[5] > 1300 && m.ibus_ch[5] <= 2100;
+  // Position only with a 2D/3D fix (same test as the GPS card); blank otherwise.
+  const gpsFix = m.gps && m.gps.fix >= 2;
   blackbox.rows.push([
     ((now - blackbox.startedAt) / 1000).toFixed(3), m.seq,
     m.pitch_deg, attitudeActive ? m.pitch_target_deg : "",
     m.roll_deg, attitudeActive ? m.roll_target_deg : "", m.heading_deg,
     m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us,
+    gpsFix ? m.gps.lat_deg.toFixed(7) : "", gpsFix ? m.gps.lon_deg.toFixed(7) : "",
   ]);
 }
 
