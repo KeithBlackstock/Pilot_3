@@ -89,6 +89,7 @@
     <div class="readouts">
       <div class="readout"><div class="val" id="roll">–</div><div class="lbl">Roll</div></div>
       <div class="readout"><div class="val" id="pitch">–</div><div class="lbl">Pitch</div></div>
+      <div class="readout"><div class="val" id="yaw-rate">–</div><div class="lbl">Yaw rate (+ nose right)</div></div>
     </div>
   </section>
 
@@ -560,6 +561,7 @@ function update(m) {
   drawHorizon(m.roll_deg, m.pitch_deg);
   document.getElementById("roll").innerHTML  = signedFmt(m.roll_deg, 2, "°");
   document.getElementById("pitch").innerHTML = signedFmt(m.pitch_deg, 2, "°");
+  document.getElementById("yaw-rate").innerHTML = signedFmt(m.yaw_rate_dps, 1, "°/s");
   document.getElementById("mag-hdg").innerHTML = fmt(m.heading_deg, 1, "°");
 
   document.getElementById("baro-t").innerHTML = signedFmt(m.baro_temp_c, 2, "°C");

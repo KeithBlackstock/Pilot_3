@@ -374,6 +374,7 @@ void send_telemetry() {
     t.roll_target_deg = g_telemetry.roll_target_deg;
     t.pwm_s2_us = g_telemetry.pwm_s2_us;
     t.reserved0 = 0;
+    t.yaw_rate_dps = g_telemetry.yaw_rate_dps;
     uint8_t frame[6 + sizeof(Telemetry)];
     uint32_t n = build_frame(kRspTelemetry, reinterpret_cast<const uint8_t*>(&t),
                              sizeof(Telemetry), frame);

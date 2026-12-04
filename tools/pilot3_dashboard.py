@@ -283,6 +283,7 @@ def telemetry_msg(f, last_seq):
         "roll_target_deg": f[9 + NUM_CHANNELS + 2 + 21],
         # Throttle pulse to the ESC (+22); +23 is struct padding.
         "pwm_s2_us": f[9 + NUM_CHANNELS + 2 + 22],
+        "yaw_rate_dps": f[9 + NUM_CHANNELS + 2 + 24],
     }
 
 

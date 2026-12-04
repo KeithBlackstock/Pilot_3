@@ -8,7 +8,7 @@ with `mdw`, and neither side blocks on the other.
 Requires the firmware already flashed and running, and OpenOCD already
 attached (pilot3_fw_build_flash.bat does both).
 
-Telemetry struct (see firmware/src/telemetry.hpp), 144 bytes at a fixed
+Telemetry struct (see firmware/src/telemetry.hpp), 152 bytes at a fixed
 SRAM address:
     uint32_t seq;
     float    roll_deg;
@@ -36,6 +36,7 @@ SRAM address:
     float    roll_target_deg;      (final attitude-loop request)
     uint16_t pwm_s2_us;            (throttle pulse driven to the ESC; 1000 = off)
     uint16_t reserved0;
+    float    yaw_rate_dps;         (calibrated body-Z rate; + = nose right)
 """
 import argparse
 import re
@@ -50,10 +51,10 @@ from pilot3_swd_probe import Ocd  # reuse the probe's telnet/mdw client
 TELEMETRY_ADDR = 0x20000000
 NUM_CHANNELS = 14
 # seq, roll, pitch, baro x3, ibus x3, then channels + 2 pwm outputs (2B each),
-# with climb, ground speed, the pitch/roll target pairs and the throttle pulse
-# (+ pad) at the end.
-TELEMETRY_WORDS = 9 + (NUM_CHANNELS * 2 + 2 * 2) // 4 + 5 + 3 + 2 + 5 + 2 + 2 + 1
-STRUCT_FMT = f"<IfffffIII{NUM_CHANNELS}H2H" "2i3f3I2H" "4h2f2I" "4f" "2H"
+# with climb, ground speed, the pitch/roll target pairs, throttle pulse (+ pad),
+# and calibrated body-Z yaw rate at the end.
+TELEMETRY_WORDS = 9 + (NUM_CHANNELS * 2 + 2 * 2) // 4 + 5 + 3 + 2 + 5 + 2 + 2 + 1 + 1
+STRUCT_FMT = f"<IfffffIII{NUM_CHANNELS}H2H" "2i3f3I2H" "4h2f2I" "4f" "2Hf"
 # Anchor on the "0xADDR: " prefix OpenOCD's mdw response uses, same as the
 # probe script's read_word() -- a bare 8-hex-digit pattern would also match
 # the echoed command text ("mdw 0x20000000 16") and the address label itself.

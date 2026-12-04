@@ -122,8 +122,8 @@ constexpr uint32_t kGpsStaleLoops = 100;
 
 // WiFi dashboard link (USART2, see bt.cpp): host commands are serviced
 // every tick and a telemetry frame is pushed every Nth iteration (~10 Hz).
-// At 115200 baud a 142-byte frame takes ~12 ms on the wire, so 10 Hz uses
-// ~12% of the line -- headroom for RD32/WR32 responses -- and matches the
+// At 115200 baud a 154-byte frame takes ~13 ms on the wire, so 10 Hz uses
+// ~13% of the line -- headroom for RD32/WR32 responses -- and matches the
 // dashboard's default 10 Hz poll, so every pushed frame reaches the page
 // and the blackbox.
 constexpr uint32_t kBtStreamEveryN = static_cast<uint32_t>(kLoopHz / 10.0f);
@@ -323,11 +323,13 @@ int main() {
         float dt_s = static_cast<float>(elapsed) / static_cast<float>(kSysClockHz);
 
         icm::Sample s = icm::read();
-        // Bench-verified: the raw X-roll axis reads right-wing-down as negative.
-        // Negate it here (accel Y and gyro X) so roll is right-wing-down positive
-        // everywhere downstream: filter, telemetry, and the leveler's D term.
+        // Bench-verified: raw X-roll reads right-wing-down negative, and raw
+        // Z-yaw reads nose-right negative. Negate accel Y and gyro X/Z so roll
+        // is right-wing-down positive and yaw is nose-right positive everywhere
+        // downstream: filter, telemetry, and the leveler's D term.
         s.accel_g[1] = -s.accel_g[1];
         s.gyro_dps[0] = -s.gyro_dps[0];
+        s.gyro_dps[2] = -s.gyro_dps[2];
         // Calibration accumulates the unbiased sample (a recal measures total
         // bias, not a delta), then the committed bias comes out of everything
         // downstream: filter integration and the leveler's D term.
@@ -353,6 +355,7 @@ int main() {
 
         g_telemetry.roll_deg  = filter.roll_deg();
         g_telemetry.pitch_deg = filter.pitch_deg();
+        g_telemetry.yaw_rate_dps = s.gyro_dps[2];
 
         baro_dt_s += dt_s;
         bmp280::Reading r;

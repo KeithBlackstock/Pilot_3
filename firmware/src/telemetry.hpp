@@ -64,6 +64,8 @@ struct Telemetry {
     // number of words with no implicit tail padding.
     uint16_t pwm_s2_us;
     uint16_t reserved0;
+    // Calibrated body-Z yaw rate, positive for nose-right rotation.
+    float yaw_rate_dps;
 };
 
 // Layout is hand-mirrored in tools/pilot3_attitude_monitor.py's struct
@@ -73,7 +75,7 @@ struct Telemetry {
 static_assert(sizeof(Telemetry) == 4 + 4 * 5 + 4 * 3 + 2 * ibus::kNumChannels + 2 * 2
                                    + 4 * 5 + 4 * 3 + 2 * 2
                                    + 2 * 4 + 4 * 2 + 4 * 2
-                                   + 4 * 4 + 2 * 2,
+                                   + 4 * 4 + 2 * 2 + 4,
               "Telemetry layout changed -- update pilot3_attitude_monitor.py's struct format too");
 
 // Fixed SRAM address: must match kTelemetryAddr in
