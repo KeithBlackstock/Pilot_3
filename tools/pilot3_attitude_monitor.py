@@ -34,6 +34,8 @@ SRAM address:
     float    ground_speed_mps;     (GPS horizontal ground speed)
     float    pitch_target_deg;     (final attitude-loop request)
     float    roll_target_deg;      (final attitude-loop request)
+    uint16_t pwm_s2_us;            (throttle pulse driven to the ESC; 1000 = off)
+    uint16_t reserved0;
 """
 import argparse
 import re
@@ -48,9 +50,10 @@ from pilot3_swd_probe import Ocd  # reuse the probe's telnet/mdw client
 TELEMETRY_ADDR = 0x20000000
 NUM_CHANNELS = 14
 # seq, roll, pitch, baro x3, ibus x3, then channels + 2 pwm outputs (2B each),
-# with climb, ground speed and the pitch/roll target pairs at the end.
-TELEMETRY_WORDS = 9 + (NUM_CHANNELS * 2 + 2 * 2) // 4 + 5 + 3 + 2 + 5 + 2 + 2
-STRUCT_FMT = f"<IfffffIII{NUM_CHANNELS}H2H" "2i3f3I2H" "4h2f2I" "4f"
+# with climb, ground speed, the pitch/roll target pairs and the throttle pulse
+# (+ pad) at the end.
+TELEMETRY_WORDS = 9 + (NUM_CHANNELS * 2 + 2 * 2) // 4 + 5 + 3 + 2 + 5 + 2 + 2 + 1
+STRUCT_FMT = f"<IfffffIII{NUM_CHANNELS}H2H" "2i3f3I2H" "4h2f2I" "4f" "2H"
 # Anchor on the "0xADDR: " prefix OpenOCD's mdw response uses, same as the
 # probe script's read_word() -- a bare 8-hex-digit pattern would also match
 # the echoed command text ("mdw 0x20000000 16") and the address label itself.
@@ -97,6 +100,7 @@ def main():
              ibus_rx_bytes, ibus_frames_ok, ibus_frames_bad) = fields[:9]
             ch = fields[9:9 + NUM_CHANNELS]
             pwm_s1_us, pwm_s4_us = fields[9 + NUM_CHANNELS:9 + NUM_CHANNELS + 2]
+            pwm_s2_us = fields[9 + NUM_CHANNELS + 2 + 22]
             g = fields[9 + NUM_CHANNELS + 2:9 + NUM_CHANNELS + 2 + 10]
             (g_lat, g_lon, g_alt, g_spd, g_crs, g_bytes, g_ok, g_bad, g_sats, g_fix) = g
             # Mag block (4h 2f 2I) carries the FC-wide heading between the mag
@@ -110,7 +114,7 @@ def main():
             print(f"\rseq={seq:8d}  roll={roll_deg:+7.2f} deg  pitch={pitch_deg:+7.2f} deg  "
                   f"baro={baro_temp_c:+6.2f} C  {baro_pressure_pa:8.1f} Pa  alt={baro_altitude_m:+7.2f} m  "
                   f"ibus: {ibus_rx_bytes:7d}B  ok={ibus_frames_ok:5d}  bad={ibus_frames_bad:5d}  ch=[{ch_str}]  "
-                  f"pwm: S1={pwm_s1_us:4d}us S4={pwm_s4_us:4d}us  "
+                  f"pwm: S1={pwm_s1_us:4d}us S4={pwm_s4_us:4d}us thr={pwm_s2_us:4d}us  "
                   f"gps: fix={g_fix} sats={g_sats:2d} {g_lat:+10.6f},{g_lon:+11.6f} alt={g_alt:7.1f}m "
                   f"{g_spd:5.1f}m/s crs={g_crs:5.1f} {g_bytes}B ok={g_ok} bad={g_bad}  "
                   f"climb={climb_mps:+5.1f}m/s ground={ground_speed_mps:5.1f}m/s  hdg={heading_deg:5.1f}  "

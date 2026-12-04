@@ -59,6 +59,11 @@ struct Telemetry {
     // can use CH6 to distinguish that from a legitimate level request.
     float pitch_target_deg;
     float roll_target_deg;
+    // Throttle pulse actually driven to the ESC on PWM_S2 (after Cruise,
+    // RX-stale cut and clamp; 1000 = off). Padded to keep the struct a whole
+    // number of words with no implicit tail padding.
+    uint16_t pwm_s2_us;
+    uint16_t reserved0;
 };
 
 // Layout is hand-mirrored in tools/pilot3_attitude_monitor.py's struct
@@ -68,7 +73,7 @@ struct Telemetry {
 static_assert(sizeof(Telemetry) == 4 + 4 * 5 + 4 * 3 + 2 * ibus::kNumChannels + 2 * 2
                                    + 4 * 5 + 4 * 3 + 2 * 2
                                    + 2 * 4 + 4 * 2 + 4 * 2
-                                   + 4 * 4,
+                                   + 4 * 4 + 2 * 2,
               "Telemetry layout changed -- update pilot3_attitude_monitor.py's struct format too");
 
 // Fixed SRAM address: must match kTelemetryAddr in

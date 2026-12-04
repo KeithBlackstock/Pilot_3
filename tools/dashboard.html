@@ -159,13 +159,14 @@
     <div class="readouts" style="margin-top:12px">
       <div class="readout"><div class="val" id="pwm-s1">–</div><div class="lbl">PWM S1</div></div>
       <div class="readout"><div class="val" id="pwm-s4">–</div><div class="lbl">PWM S4</div></div>
+      <div class="readout"><div class="val" id="pwm-s2">–</div><div class="lbl">Throttle S2</div></div>
     </div>
   </section>
 
   <section class="card">
     <h2>Blackbox</h2>
     <button class="primary" id="btn-blackbox">Record 60 seconds</button>
-    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, S1/S4 servo outputs, and GPS position to a CSV file.</div>
+    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, S1/S4 servo and S2 throttle outputs, and GPS position to a CSV file.</div>
   </section>
 
   <section class="card">
@@ -484,7 +485,7 @@ function finishBlackbox() {
     return;
   }
 
-  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "gps_lat_deg", "gps_lon_deg"];
+  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg"];
   const csv = [header, ...capture.rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   const samples = capture.rows.length;
   const partial = capture.disconnected || capture.gaps;
@@ -511,7 +512,7 @@ function captureBlackbox(m) {
     ((now - blackbox.startedAt) / 1000).toFixed(3), m.seq,
     m.pitch_deg, attitudeActive ? m.pitch_target_deg : "",
     m.roll_deg, attitudeActive ? m.roll_target_deg : "", m.heading_deg,
-    m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us,
+    m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us, m.pwm_s2_us,
     gpsFix ? m.gps.lat_deg.toFixed(7) : "", gpsFix ? m.gps.lon_deg.toFixed(7) : "",
   ]);
 }
@@ -596,6 +597,7 @@ function update(m) {
   updateCruiseState(m.ibus_ch);
   document.getElementById("pwm-s1").innerHTML = fmt(m.pwm_s1_us, 0, "µs");
   document.getElementById("pwm-s4").innerHTML = fmt(m.pwm_s4_us, 0, "µs");
+  document.getElementById("pwm-s2").innerHTML = fmt(m.pwm_s2_us, 0, "µs");
 }
 
 // ---- waypoint planning (edited in this page; baked into the firmware on

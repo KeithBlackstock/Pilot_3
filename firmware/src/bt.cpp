@@ -372,6 +372,8 @@ void send_telemetry() {
     t.ground_speed_mps = g_telemetry.ground_speed_mps;
     t.pitch_target_deg = g_telemetry.pitch_target_deg;
     t.roll_target_deg = g_telemetry.roll_target_deg;
+    t.pwm_s2_us = g_telemetry.pwm_s2_us;
+    t.reserved0 = 0;
     uint8_t frame[6 + sizeof(Telemetry)];
     uint32_t n = build_frame(kRspTelemetry, reinterpret_cast<const uint8_t*>(&t),
                              sizeof(Telemetry), frame);

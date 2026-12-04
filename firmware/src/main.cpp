@@ -334,7 +334,7 @@ int main() {
         gyro_cal_add(s.gyro_dps);
         for (int i = 0; i < 3; ++i) s.gyro_dps[i] -= g_gyro_bias_dps[i];
         filter.update(s.accel_g[0], s.accel_g[1], s.accel_g[2],
-                      s.gyro_dps[0], s.gyro_dps[1], dt_s);
+                      s.gyro_dps[0], s.gyro_dps[1], s.gyro_dps[2], dt_s);
         // D-term rates: use the Euler roll/pitch rates, matching the angles
         // regulated by P, rather than raw body p/q. Low-pass both (fixed
         // cutoff, see attitude_level::kRateLpfHz). Run every tick, in every
@@ -542,7 +542,7 @@ int main() {
             cruise_mode::snapshot(), ch[4] > 1500 && ch[4] <= 2100,
             g_telemetry.gps_fix >= 2 && loops_since_gps < kGpsStaleLoops,
             g_telemetry.ground_speed_mps, ch[2]);
-        servo_pwm::set_s2_motor_us(rx_stale ? 0 : throttle_us);
+        g_telemetry.pwm_s2_us = servo_pwm::set_s2_motor_us(rx_stale ? 0 : throttle_us);
 
         gps::poll();
         gps::Stats gps_stats = gps::snapshot();
