@@ -167,7 +167,7 @@
   <section class="card">
     <h2>Blackbox</h2>
     <button class="primary" id="btn-blackbox">Record 60 seconds</button>
-    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, S1/S4 servo and S2 throttle outputs, and GPS position to a CSV file.</div>
+    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, servo and throttle outputs, GPS position, and the active leveler gains and angle limits to a CSV file.</div>
   </section>
 
   <section class="card">
@@ -465,6 +465,7 @@ function updateCruiseState(ch) {
 
 // ---- Blackbox: record fresh telemetry, then save a numbered server CSV ----
 const BLACKBOX_DURATION_MS = 60000;
+const BLACKBOX_CONFIG_FIELDS = ["pitch_kp", "roll_kp", "pitch_kd", "roll_kd", "pitch_ff", "roll_ff", "max_pitch_deg", "max_roll_deg"];
 const blackboxBtn = document.getElementById("btn-blackbox");
 const blackboxNoteEl = document.getElementById("blackbox-note");
 let blackbox = null;
@@ -486,7 +487,7 @@ function finishBlackbox() {
     return;
   }
 
-  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg"];
+  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "roll_deg", "roll_target_deg", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg", ...BLACKBOX_CONFIG_FIELDS];
   const csv = [header, ...capture.rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   const samples = capture.rows.length;
   const partial = capture.disconnected || capture.gaps;
@@ -515,13 +516,19 @@ function captureBlackbox(m) {
     m.roll_deg, attitudeActive ? m.roll_target_deg : "", m.heading_deg,
     m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us, m.pwm_s2_us,
     gpsFix ? m.gps.lat_deg.toFixed(7) : "", gpsFix ? m.gps.lon_deg.toFixed(7) : "",
+    ...blackbox.config,
   ]);
 }
 
 blackboxBtn.onclick = () => {
   if (blackbox) return;
+  if (BLACKBOX_CONFIG_FIELDS.some(n => cfgLoaded[n] === undefined)) {
+    blackboxNote("FC configuration is not loaded; reload it before recording.", true);
+    return;
+  }
   blackbox = {
     startedAt: performance.now(), rows: [], lastSeq: null, lastSampleAt: null,
+    config: BLACKBOX_CONFIG_FIELDS.map(n => cfgLoaded[n]),
     disconnected: false, gaps: false, progressTimer: null, finishTimer: null,
   };
   blackboxBtn.disabled = true;
