@@ -1,19 +1,19 @@
 // Angle-command loop for pitch and roll: P on the angle error (with a soft
 // center: gain ramps up with error, see soft_p), D on the corresponding Euler
-// angle rate, plus additive raw-stick feedforward. Stateless (no integrator,
-// no filter state). The P term uses the complementary-filter angle (gyro-led
-// short term, so brief linear accelerations from launch/throttle/vibration are
-// mostly rejected); D opposes angular velocity; FF provides immediate stick
-// response. The combined output has one authority clamp, with no rate limits
-// or cascaded loops.
+// angle rate, plus absolute-attitude-tapered stick feedforward. Stateless (no
+// integrator, no filter state). The P term uses the complementary-filter angle
+// (gyro-led short term, so brief linear accelerations from launch/throttle/
+// vibration are mostly rejected); D opposes angular velocity; FF provides
+// immediate stick response. The combined output has one authority clamp, with
+// no rate limits or cascaded loops.
 //
 // The pilot's sticks are angle requests: full CH2 deflection (the pitch stick,
 // differential slot) asks for +-max_pitch_deg, full CH1 (common slot) for
 // +-max_roll_deg, centered sticks ask for level. Both stabilize and direct use
 // the same deadband and normalized soft-P-shaped stick expo; direct then bypasses
-// the attitude loop. FF independently adds ff * normalized_stick * 500 us on each
-// axis (default 0.2 = 100 us at full stick). PATH's roll-angle override omits FF.
-// All gains are dashboard-tunable.
+// the attitude loop. FF adds ff * normalized_stick * 500 us, scaled by
+// clamp(1 - |angle| / max_angle, 0, 1), on each axis. PATH's roll-angle
+// override omits FF. All gains are dashboard-tunable.
 //
 // V-tail: pitch is the differential S1/S4 term (ch2), roll is the common term
 // (ch1) -- see the mix comment in main.cpp (3CH: yaw induces roll).
@@ -22,7 +22,7 @@
 // after the axis fix in main.cpp): a surface offset u moves the angle in the direction of
 // `sign * u`, so the request for a stick offset s is `sign * s_norm * max`
 // and the P-D output is -sign * (kp * (angle - request) + kd * rate). FF is
-// then added as ff * s_norm * 500 us without another sign multiplication.
+// then added with its attitude taper, without another sign multiplication.
 // A stick pushed the way it would push the surface asks for the angle that
 // surface would produce. The gyro rate shares the angle's sign convention
 // (the complementary filter integrates it into the angle).
@@ -42,7 +42,7 @@ struct Config {
     float roll_kp;
     float pitch_kd;       // us of surface per deg/s of Euler rate (damping)
     float roll_kd;
-    float pitch_ff;       // fraction of normalized raw stick added to P-D output
+    float pitch_ff;       // normalized-stick fraction at level, before FF taper
     float roll_ff;
     float pitch_sign;     // only the sign matters (<0 inverts)
     float roll_sign;
@@ -162,9 +162,13 @@ inline float track(const Config& c, float stick_offset_us, float angle_deg, floa
     float request_deg = sign * stick * max_angle_deg + trim_deg;
     if (target_deg) *target_deg = request_deg;
     // FF is shaped stick pass-through, so unlike the angle request and P-D
-    // terms it needs no sign multiplication. Clamp the combined output.
+    // terms it needs no sign multiplication. Taper it on absolute measured
+    // attitude: full at level, zero at the configured maximum and beyond.
+    float angle_mag = angle_deg < 0.0f ? -angle_deg : angle_deg;
+    float ff_taper = max_angle_deg > 0.0f ? 1.0f - angle_mag / max_angle_deg : 0.0f;
+    ff_taper = clamp_range(ff_taper, 0.0f, 1.0f);
     float out = -sign * (soft_p(kp, angle_deg - request_deg) + kd * rate_dps)
-              + ff * stick * kStickFullUs;
+              + ff * stick * kStickFullUs * ff_taper;
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
     return out;

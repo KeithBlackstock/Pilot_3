@@ -172,7 +172,7 @@
 
   <section class="card">
     <h2>Attitude leveler (CH6)</h2>
-    <div class="stats" style="margin-bottom:8px">Sticks request angles; P on accel angle, D on Euler rate, plus additive raw-stick feedforward.
+    <div class="stats" style="margin-bottom:8px">Sticks request angles; P on accel angle, D on Euler rate, plus stick feedforward tapered to zero at each configured absolute angle limit.
       State: <span class="modebadge" id="lvl-state">–</span></div>
     <div class="cfg" id="cfg">
       <label for="cfg-pitch_kp">Pitch Kp (µs/°)</label><input id="cfg-pitch_kp" type="number" step="0.1" min="0" max="20">
