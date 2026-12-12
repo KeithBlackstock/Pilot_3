@@ -508,7 +508,11 @@ int main() {
                 g_path_state, pcfg, path_want, g_telemetry.gps_lat_e7, g_telemetry.gps_lon_e7,
                 g_telemetry.heading_deg, roll_req, pitch_req, filter.roll_deg());
             if (g_path_state.engaged) {
-                // Bank request replaces the roll stick; pitch stays on SAS.
+                // Bank request replaces the roll stick; pitch uses bank-compensated SAS trim.
+                attitude_level::Config path_lvl = lvl;
+                path_lvl.trim_pitch_deg /= attitude_level::clamp_range(cos_roll, 0.5f, 1.0f);
+                rud = static_cast<int16_t>(attitude_level::pitch(
+                    path_lvl, pitch_req, filter.pitch_deg(), pitch_rate_d, &pitch_target_deg));
                 elev = static_cast<int16_t>(attitude_level::roll_angle(
                     lvl, po.bank_deg, filter.roll_deg(), roll_rate_d, &roll_target_deg));
             } else {

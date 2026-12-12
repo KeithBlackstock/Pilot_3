@@ -140,7 +140,7 @@
   </section>
 
   <section class="card" id="wp-card">
-    <h2>Waypoints</h2>
+    <h2>PATH — Programed Autonomous Target Heading</h2>
     <div id="wp-body">
       <div id="map"></div>
       <div>
@@ -167,11 +167,11 @@
   <section class="card">
     <h2>Blackbox</h2>
     <button class="primary" id="btn-blackbox">Record 60 seconds</button>
-    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, servo and throttle outputs, GPS position, and the active leveler gains and angle limits to a CSV file.</div>
+    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, heading, ground speed, barometric altitude, servo and throttle outputs, GPS position, and the active SAM gains and angle limits to a CSV file.</div>
   </section>
 
   <section class="card">
-    <h2>Attitude leveler (CH6)</h2>
+    <h2>Stability Assist Mode (SAM, CH6)</h2>
     <div class="stats" style="margin-bottom:8px">Sticks request angles; P on accel angle, D on Euler rate, plus stick feedforward tapered to zero at each configured absolute angle limit.
       State: <span class="modebadge" id="lvl-state">–</span></div>
     <div class="cfg" id="cfg">
@@ -187,7 +187,7 @@
       <select id="cfg-roll_sign"><option value="1">normal</option><option value="-1">inverted</option></select>
       <label for="cfg-max_pitch_deg">Max pitch (±°, full stick)</label><input id="cfg-max_pitch_deg" type="number" step="1" min="0" max="60">
       <label for="cfg-max_roll_deg">Max roll (±°, full stick)</label><input id="cfg-max_roll_deg" type="number" step="1" min="0" max="60">
-      <label for="cfg-trim_pitch_deg">SAS pitch trim (°, + = nose up)</label><input id="cfg-trim_pitch_deg" type="number" step="0.5" min="-60" max="60">
+      <label for="cfg-trim_pitch_deg">SAM pitch trim (°, + = nose up)</label><input id="cfg-trim_pitch_deg" type="number" step="0.5" min="-60" max="60">
       <label for="cfg-trim_pitch_us">Pitch Trim (µs, all modes, + = nose up)</label><input id="cfg-trim_pitch_us" type="number" step="1" min="-200" max="200">
       <label for="cfg-deadband_us">Stick center deadband (±µs)</label><input id="cfg-deadband_us" type="number" step="5" min="0" max="200">
       <label for="cfg-max_output_us">Max authority (±µs)</label><input id="cfg-max_output_us" type="number" step="10" min="0" max="500">
@@ -453,7 +453,7 @@ function updateLevelerState(ch) {
   const el = document.getElementById("lvl-state");
   const on = ch[5] > 1300 && ch[5] <= 2100;
   el.className = "modebadge" + (on ? " on" : "");
-  el.textContent = on ? "angle mode (CH6 > 1300)" : "off — sticks direct";
+  el.textContent = on ? "SAM (CH6 > 1300)" : "off — sticks direct";
 }
 
 function updateCruiseState(ch) {
