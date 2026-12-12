@@ -506,9 +506,9 @@ int main() {
             bool path_want = path_sw && path_mode::available(pcfg, gps_ok, heading_ok, !rx_stale);
             path_mode::Output po = path_mode::step(
                 g_path_state, pcfg, path_want, g_telemetry.gps_lat_e7, g_telemetry.gps_lon_e7,
-                g_telemetry.heading_deg, roll_req, filter.roll_deg());
+                g_telemetry.heading_deg, roll_req, pitch_req, filter.roll_deg());
             if (g_path_state.engaged) {
-                // Bank request replaces the roll stick; pitch stays with the pilot.
+                // Bank request replaces the roll stick; pitch stays on SAS.
                 elev = static_cast<int16_t>(attitude_level::roll_angle(
                     lvl, po.bank_deg, filter.roll_deg(), roll_rate_d, &roll_target_deg));
             } else {

@@ -4,7 +4,8 @@
 // result is a roll *angle* request (clamped to attitude_level's max_roll_deg
 // by roll_angle(); there is no separate PATH bank limit) that
 // replaces the CH1 stick request ahead of attitude_level::roll_angle(), so the
-// existing angle loop does the flying; pitch and throttle stay with the pilot.
+// existing angle loop does the flying; pitch stays on SAS and throttle with
+// the pilot or Cruise.
 //
 // Waypoints live in RAM (g_path_config) and are empty at boot: with
 // count == 0 PATH never engages and the CH6 high position is silently treated
@@ -22,12 +23,12 @@
 // Roll sign: roll is right-wing-down positive (main.cpp), so a positive bank
 // request = right turn = heading increasing.
 //
-// Pilot abort: roll stick (CH1) past abort_deadband_us latches PATH off and
-// hands roll back to the stick -- the natural "pull it back" reflex when the
-// plane departs or tracks wrong. The latch holds while CH6 stays high (PATH
-// behaves as plain stabilize, so an availability glitch cannot silently
-// re-arm it); the caller clears it when CH6 leaves the high position, and
-// the next rise restarts the route at waypoint 1 as usual.
+// Pilot abort: roll (CH1) or pitch (CH2) past abort_deadband_us latches PATH
+// off and hands both axes back to the sticks -- the natural "pull it back"
+// reflex when the plane departs or tracks wrong. The latch holds while CH6
+// stays high (PATH behaves as plain stabilize, so an availability glitch
+// cannot silently re-arm it); the caller clears it when CH6 leaves the high
+// position, and the next rise restarts the route at waypoint 1 as usual.
 //
 // TIP (temporary interrupt of path): if the bank angle itself exceeds
 // tip_bank_deg while engaged -- a gust, wake, or a botched turn -- PATH
@@ -56,7 +57,7 @@ struct Config {
     float declination_deg;   // magnetic -> true, + = east
     Waypoint wp[kMaxWaypoints];
     // Appended last: the dashboard reaches declination_deg by byte offset.
-    float abort_deadband_us; // pilot roll stick past this aborts to stabilize
+    float abort_deadband_us; // either pilot stick past this aborts to stabilize
     float tip_bank_deg;      // |roll| past this suspends PATH until level again
 };
 
@@ -94,7 +95,7 @@ inline void bearing_distance(int32_t lat1_e7, int32_t lon1_e7, int32_t lat2_e7, 
 
 struct State {
     bool engaged = false;
-    bool aborted = false;  // pilot took the roll stick; latched until CH6 leaves high
+    bool aborted = false;  // pilot moved either stick; latched until CH6 leaves high
     bool tip = false;      // suspended on excessive bank; resumes (same leg) when level
     uint32_t leg = 0;      // index of the waypoint being flown; == count when finished
 };
@@ -111,12 +112,12 @@ inline bool available(const Config& c, bool gps_3d, bool heading_ok, bool rx_ok)
 }
 
 // Call every loop tick. `want` = switch high AND available(). A rising edge
-// restarts the route at waypoint 1. `pilot_roll_us` is the roll stick offset
-// (us about center): past abort_deadband_us it latches the abort (see the
-// header comment). `roll_deg` is the current bank (filter frame) for the TIP
-// check. Returns the bank request.
+// restarts the route at waypoint 1. `pilot_roll_us` and `pilot_pitch_us` are
+// the stick offsets (us about center): either past abort_deadband_us latches
+// the abort (see the header comment). `roll_deg` is the current bank (filter
+// frame) for the TIP check. Returns the bank request.
 inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_t lon_e7,
-                   float heading_deg, float pilot_roll_us, float roll_deg) {
+                   float heading_deg, float pilot_roll_us, float pilot_pitch_us, float roll_deg) {
     if (!want) {
         st.engaged = false;
         st.tip = false;
@@ -131,9 +132,10 @@ inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_
     }
     // The abort is checked before steering so the pilot's input wins on the
     // very tick it appears; disengaging here makes the caller run the plain
-    // stabilize path, which already has the stick's roll request in hand.
-    if (st.aborted ||
-        std::fabs(pilot_roll_us) > clampf(c.abort_deadband_us, 0.0f, 500.0f)) {
+    // stabilize path, which already has both stick requests in hand.
+    float abort_deadband = clampf(c.abort_deadband_us, 0.0f, 500.0f);
+    if (st.aborted || std::fabs(pilot_roll_us) > abort_deadband ||
+        std::fabs(pilot_pitch_us) > abort_deadband) {
         st.engaged = false;
         st.aborted = true;
         st.tip = false;
