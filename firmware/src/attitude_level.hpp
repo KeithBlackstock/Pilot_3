@@ -12,8 +12,8 @@
 // +-max_roll_deg, centered sticks ask for level. Both stabilize and direct use
 // the same deadband and normalized soft-P-shaped stick expo; direct then bypasses
 // the attitude loop. FF adds ff * normalized_stick * 500 us, scaled by
-// clamp(1 - |angle| / max_angle, 0, 1), on each axis. PATH's roll-angle
-// override omits FF. All gains are dashboard-tunable.
+// clamp(1 - |angle| / max_angle, 0, 1), on each axis. PATH's direct roll and
+// pitch angle requests omit FF. All gains are dashboard-tunable.
 //
 // V-tail: pitch is the differential S1/S4 term (ch2), roll is the common term
 // (ch1) -- see the mix comment in main.cpp (3CH: yaw induces roll).
@@ -54,7 +54,7 @@ struct Config {
     float trim_pitch_us;  // pitch subtrim added after the loop, all modes (+ = nose up)
 };
 
-constexpr Config kDefaults = {2.0f, 1.5f, 0.2f, 0.15f, 0.2f, 0.2f, -1.0f, 1.0f, 20.0f, 30.0f, 30.0f, 250.0f, 6.0f, 125.0f};  // DEFAULTS-LINE
+constexpr Config kDefaults = {3.0f, 1.5f, 0.2f, 0.15f, 0.3f, 0.2f, -1.0f, 1.0f, 20.0f, 30.0f, 30.0f, 250.0f, 6.0f, 125.0f};  // DEFAULTS-LINE
 
 // Cutoff of the one-pole low-pass on the gyro rate fed to the D term (see
 // RateLpf). Deliberately not a live tunable: a mild fixed value (~4 ms of lag)
@@ -183,6 +183,19 @@ inline float roll_angle(const Config& c, float request_deg, float roll_deg, floa
     request_deg = clamp_range(request_deg, -c.max_roll_deg, c.max_roll_deg);
     if (target_deg) *target_deg = request_deg;
     float out = -c.roll_sign * (soft_p(c.roll_kp, roll_deg - request_deg) + c.roll_kd * roll_rate_dps);
+    if (out > c.max_output_us) return c.max_output_us;
+    if (out < -c.max_output_us) return -c.max_output_us;
+    return out;
+}
+
+// Pitch loop driven directly by an angle request -- used by PATH's altitude
+// controller. No stick FF and deliberately no request-angle clamp: PATH's
+// bank-compensated level trim plus flight-path angle is the request. Only the
+// normal servo-output authority limit applies.
+inline float pitch_angle(const Config& c, float request_deg, float pitch_deg, float pitch_rate_dps,
+                         float* target_deg = nullptr) {
+    if (target_deg) *target_deg = request_deg;
+    float out = -c.pitch_sign * (soft_p(c.pitch_kp, pitch_deg - request_deg) + c.pitch_kd * pitch_rate_dps);
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
     return out;

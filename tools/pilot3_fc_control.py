@@ -504,21 +504,30 @@ def save_declination_default(deg):
         f.write(new)
 
 
-# ---- cruise mode (speed hold) ----
-# Field order/limits mirror cruise_mode::Config and its sanitizer
-# (firmware/src/cruise_mode.hpp). Same live-config pattern as the leveler:
-# g_cruise_config in RAM, addressed by symbol, defaults saved by rewriting
-# the CRUISE-DEFAULTS-LINE in the header.
-CRUISE_FIELDS = ("kp_us_per_mps", "min_throttle_us", "max_throttle_us",
-                 "target_mps")
+# ---- cruise card (speed hold + PATH altitude gains) ----
+# CRUISE_RAM_FIELDS mirrors cruise_mode::Config. The card also exposes PATH's
+# altitude gains, which live contiguously after the existing g_path_config
+# fields. Defaults are saved to cruise_mode.hpp and main.cpp respectively.
+CRUISE_RAM_FIELDS = ("kp_us_per_mps", "min_throttle_us", "max_throttle_us",
+                     "target_mps")
+PATH_ALTITUDE_FIELDS = ("k_h", "climb_max_mps", "descent_max_mps")
+CRUISE_FIELDS = CRUISE_RAM_FIELDS + PATH_ALTITUDE_FIELDS
 CRUISE_LIMITS = {
     "kp_us_per_mps": (0.0, 500.0),
     "min_throttle_us": (1000.0, 2000.0), "max_throttle_us": (1000.0, 2000.0),
     "target_mps": (0.0, 40.0),
+    "k_h": (0.0, 2.0),
+    "climb_max_mps": (0.0, 8.0), "descent_max_mps": (0.0, 8.0),
 }
 CRUISE_HEADER = FIRMWARE / "src" / "cruise_mode.hpp"
 CRUISE_RE = re.compile(
     r"(constexpr Config kDefaults = \{)[^}]*(\};  // CRUISE-DEFAULTS-LINE)")
+# count + three header floats + 16 waypoint pairs + abort/TIP floats.
+PATH_ALTITUDE_BYTE_OFFSET = (4 + 2 * 16 + 2) * 4
+PATH_ALTITUDE_RE = re.compile(
+    r"(volatile path_mode::Config g_path_config = \{[^,]+, [^,]+, [^,]+, [^,]+, "
+    r"\{\}, [^,]+, [^,]+, )[-+0-9.eEf]+, [-+0-9.eEf]+, [-+0-9.eEf]+"
+    r"(\};  // PATH-DEFAULTS-LINE)")
 
 
 def validate_cruise(values):
@@ -541,20 +550,29 @@ def validate_cruise(values):
 
 
 def read_cruise_config(link):
-    """Read g_cruise_config as a {field: float} dict."""
+    """Read the Cruise config and PATH altitude gains as a float dict."""
     addr = symbol_address("g_cruise_config")
-    vals = struct.unpack(f"<{len(CRUISE_FIELDS)}f",
-                         struct.pack(f"<{len(CRUISE_FIELDS)}I",
-                                     *link.read_words(addr, len(CRUISE_FIELDS))))
-    return {n: round(v, 6) for n, v in zip(CRUISE_FIELDS, vals)}
+    vals = struct.unpack(f"<{len(CRUISE_RAM_FIELDS)}f",
+                         struct.pack(f"<{len(CRUISE_RAM_FIELDS)}I",
+                                     *link.read_words(addr, len(CRUISE_RAM_FIELDS))))
+    out = {n: round(v, 6) for n, v in zip(CRUISE_RAM_FIELDS, vals)}
+    addr = symbol_address("g_path_config") + PATH_ALTITUDE_BYTE_OFFSET
+    vals = struct.unpack(f"<{len(PATH_ALTITUDE_FIELDS)}f",
+                         struct.pack(f"<{len(PATH_ALTITUDE_FIELDS)}I",
+                                     *link.read_words(addr, len(PATH_ALTITUDE_FIELDS))))
+    out.update({n: round(v, 6) for n, v in zip(PATH_ALTITUDE_FIELDS, vals)})
+    return out
 
 
 def write_cruise_config(link, values):
-    """Write the cruise config and verify the readback. Returns the values
-    as actually read back."""
+    """Write the Cruise config and PATH altitude gains, then verify readback."""
     values = validate_cruise(values)
     addr = symbol_address("g_cruise_config")
-    for i, name in enumerate(CRUISE_FIELDS):
+    for i, name in enumerate(CRUISE_RAM_FIELDS):
+        word = struct.unpack("<I", struct.pack("<f", values[name]))[0]
+        link.write_word(addr + 4 * i, word)
+    addr = symbol_address("g_path_config") + PATH_ALTITUDE_BYTE_OFFSET
+    for i, name in enumerate(PATH_ALTITUDE_FIELDS):
         word = struct.unpack("<I", struct.pack("<f", values[name]))[0]
         link.write_word(addr + 4 * i, word)
     back = read_cruise_config(link)
@@ -565,14 +583,22 @@ def write_cruise_config(link, values):
 
 
 def save_cruise_defaults(values):
-    """Rewrite the kDefaults line in cruise_mode.hpp so the next build boots
-    with these values."""
+    """Save Cruise defaults and PATH altitude gains for the next build."""
     values = validate_cruise(values)
-    with open(CRUISE_HEADER, encoding="utf-8", newline="") as f:  # newline="": keep the file's line endings
-        text = f.read()
-    items = ", ".join(_cfloat(values[n]) for n in CRUISE_FIELDS)
-    new, n = CRUISE_RE.subn(lambda m: f"{m.group(1)}{items}{m.group(2)}", text)
+    with open(CRUISE_HEADER, encoding="utf-8", newline="") as f:  # keep line endings
+        cruise_text = f.read()
+    items = ", ".join(_cfloat(values[n]) for n in CRUISE_RAM_FIELDS)
+    cruise_new, n = CRUISE_RE.subn(lambda m: f"{m.group(1)}{items}{m.group(2)}", cruise_text)
     if n != 1:
         raise ControlError("could not find the CRUISE-DEFAULTS-LINE in cruise_mode.hpp")
+    with open(MAIN_CPP, encoding="utf-8", newline="") as f:
+        main_text = f.read()
+    items = ", ".join(_cfloat(values[n]) for n in PATH_ALTITUDE_FIELDS)
+    main_new, n = PATH_ALTITUDE_RE.subn(
+        lambda m: f"{m.group(1)}{items}{m.group(2)}", main_text)
+    if n != 1:
+        raise ControlError("could not find the PATH-DEFAULTS-LINE in main.cpp")
     with open(CRUISE_HEADER, "w", encoding="utf-8", newline="") as f:
-        f.write(new)
+        f.write(cruise_new)
+    with open(MAIN_CPP, "w", encoding="utf-8", newline="") as f:
+        f.write(main_new)

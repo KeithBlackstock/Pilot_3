@@ -1,16 +1,20 @@
-// PATH mode: roll-only waypoint steering (header-only, no I/O).
+// PATH mode: waypoint steering and altitude hold (header-only, no I/O).
 //
 // Proportional heading steering: bank_deg = k_path * heading_error_deg. The
 // result is a roll *angle* request (clamped to attitude_level's max_roll_deg
-// by roll_angle(); there is no separate PATH bank limit) that
-// replaces the CH1 stick request ahead of attitude_level::roll_angle(), so the
-// existing angle loop does the flying; pitch stays on SAS and throttle with
-// the pilot or Cruise.
+// by roll_angle(); there is no separate PATH bank limit) that replaces the CH1
+// stick request ahead of attitude_level::roll_angle().
 //
-// Waypoints live in RAM (g_path_config) and are empty at boot: with
-// count == 0 PATH never engages and the CH6 high position is silently treated
-// as plain stabilize. Nothing uploads waypoints yet (dashboard planner is
-// planning-only); until then the array can only be written over SWD.
+// A fresh engagement captures h_target from the caller's filtered barometric
+// altitude. Altitude error commands climb rate, limited independently in each
+// direction, then gamma = asin(climb_cmd / ground_speed), with ground speed
+// floored at 8 m/s. The caller adds gamma to bank-compensated level pitch trim
+// without a final pitch-angle clamp. TIP preserves the target; a fresh engage
+// recaptures it. Throttle stays with the pilot or Cruise.
+//
+// Waypoints live in RAM (g_path_config), baked in at build time or pushed by
+// the dashboard. With count == 0, or without live GPS/heading/RX/baro, PATH
+// never engages and CH6-high is silently treated as plain stabilize.
 //
 // The caller supplies true heading, already wrapped to [0, 360) by main.cpp
 // (PATH does not normalize it): QMC5883L magnetic heading + declination_deg
@@ -59,10 +63,16 @@ struct Config {
     // Appended last: the dashboard reaches declination_deg by byte offset.
     float abort_deadband_us; // either pilot stick past this aborts to stabilize
     float tip_bank_deg;      // |roll| past this suspends PATH until level again
+    float k_h;               // altitude error -> climb command, 1/s
+    float climb_max_mps;     // positive climb-command limit
+    float descent_max_mps;   // positive descent-command magnitude
 };
 
 constexpr float kMaxCaptureM = 500.0f;
 constexpr float kMaxTipBankDeg = 90.0f;  // clamp on the TIP threshold
+constexpr float kMaxAltitudeGain = 2.0f;
+constexpr float kMaxVerticalSpeedMps = 8.0f;  // <= speed floor keeps asin() finite
+constexpr float kMinGroundSpeedMps = 8.0f;
 constexpr float kMetersPerDegLat = 111320.0f;
 constexpr float kRadToDeg = 57.29578f;
 constexpr float kDegToRad = 0.01745329f;
@@ -98,37 +108,40 @@ struct State {
     bool aborted = false;  // pilot moved either stick; latched until CH6 leaves high
     bool tip = false;      // suspended on excessive bank; resumes (same leg) when level
     uint32_t leg = 0;      // index of the waypoint being flown; == count when finished
+    float target_altitude_m = 0.0f;  // captured on fresh engage, retained across TIP
 };
 
 struct Output {
-    float bank_deg;  // roll angle request, right wing down positive
-    bool finished;   // route complete: hold wings level
+    float bank_deg;   // roll angle request, right wing down positive
+    float gamma_deg;  // altitude-controller flight-path angle, positive = climb
+    bool finished;    // route complete: hold wings level and target altitude
 };
 
-// Can PATH run right now? Needs waypoints, a 3D fix, a live heading and RX.
+// Can PATH run right now? Needs waypoints, a 3D fix, live heading/RX and baro.
 // heading_ok must include mag freshness only when the caller selected mag.
-inline bool available(const Config& c, bool gps_3d, bool heading_ok, bool rx_ok) {
-    return c.count > 0 && gps_3d && heading_ok && rx_ok;
+inline bool available(const Config& c, bool gps_3d, bool heading_ok, bool rx_ok, bool baro_ok) {
+    return c.count > 0 && gps_3d && heading_ok && rx_ok && baro_ok;
 }
 
 // Call every loop tick. `want` = switch high AND available(). A rising edge
-// restarts the route at waypoint 1. `pilot_roll_us` and `pilot_pitch_us` are
-// the stick offsets (us about center): either past abort_deadband_us latches
-// the abort (see the header comment). `roll_deg` is the current bank (filter
-// frame) for the TIP check. Returns the bank request.
+// restarts at waypoint 1 and captures h_target from altitude_m; TIP resumes
+// keep the original target. The stick offsets and roll are used for abort/TIP.
+// Returns both the bank request and the altitude controller's flight-path angle.
 inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_t lon_e7,
-                   float heading_deg, float pilot_roll_us, float pilot_pitch_us, float roll_deg) {
+                   float heading_deg, float pilot_roll_us, float pilot_pitch_us, float roll_deg,
+                   float altitude_m, float ground_speed_mps) {
     if (!want) {
         st.engaged = false;
         st.tip = false;
-        return {0.0f, false};
+        return {0.0f, 0.0f, false};
     }
     uint32_t count = c.count > static_cast<uint32_t>(kMaxWaypoints)
                          ? static_cast<uint32_t>(kMaxWaypoints) : c.count;
     if (!st.engaged && !st.tip) {
-        // Fresh engage (not a TIP resume): restart the route at waypoint 1.
+        // Fresh engage (not a TIP resume): restart the route and altitude hold.
         st.engaged = true;
         st.leg = 0;
+        st.target_altitude_m = altitude_m;
     }
     // The abort is checked before steering so the pilot's input wins on the
     // very tick it appears; disengaging here makes the caller run the plain
@@ -139,7 +152,7 @@ inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_
         st.engaged = false;
         st.aborted = true;
         st.tip = false;
-        return {0.0f, false};
+        return {0.0f, 0.0f, false};
     }
     // TIP (see the header comment): over-banked while steering -> suspend to
     // plain stabilize until the wings are back under the threshold, then
@@ -149,14 +162,26 @@ inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_
         if (st.engaged && std::fabs(roll_deg) > tip_deg) {
             st.engaged = false;
             st.tip = true;
-            return {0.0f, false};
+            return {0.0f, 0.0f, false};
         }
         if (st.tip) {
-            if (std::fabs(roll_deg) > tip_deg) return {0.0f, false};  // still hot
+            if (std::fabs(roll_deg) > tip_deg) return {0.0f, 0.0f, false};  // still hot
             st.tip = false;
-            st.engaged = true;  // resume; st.leg untouched
+            st.engaged = true;  // resume; st.leg and target altitude untouched
         }
     }
+
+    // Altitude error -> climb command -> flight-path angle. Ground speed is
+    // floored and vertical speed is capped at that same value, keeping the
+    // asin() argument within [-1, 1] (only +/-1/8 with the defaults).
+    float k_h = clampf(c.k_h, 0.0f, kMaxAltitudeGain);
+    float climb_max = clampf(c.climb_max_mps, 0.0f, kMaxVerticalSpeedMps);
+    float descent_max = clampf(c.descent_max_mps, 0.0f, kMaxVerticalSpeedMps);
+    float climb_cmd = clampf(k_h * (st.target_altitude_m - altitude_m), -descent_max, climb_max);
+    float speed = ground_speed_mps;
+    if (!(speed >= kMinGroundSpeedMps)) speed = kMinGroundSpeedMps;  // also catches NaN
+    float gamma_deg = std::asin(climb_cmd / speed) * kRadToDeg;
+
     float capture = clampf(c.capture_radius_m, 1.0f, kMaxCaptureM);
     float bearing = 0.0f, dist = 0.0f;
     while (st.leg < count) {
@@ -165,14 +190,14 @@ inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_
         if (dist > capture) break;
         st.leg++;  // reached: advance (may chain if waypoints sit inside the radius)
     }
-    if (st.leg >= count) return {0.0f, true};  // end of route: wings level
+    if (st.leg >= count) return {0.0f, gamma_deg, true};  // wings level, hold altitude
 
     // Both inputs are in [0, 360); wrapping the *difference* picks the short
     // way round (bearing 350, heading 10 -> -20, not +340). This is turn
     // direction, not heading normalization -- that happens in main.cpp.
     float err = wrap180(bearing - heading_deg);
     float k = clampf(c.k_path, 0.0f, 5.0f);
-    return {k * err, false};  // unclamped here: roll_angle() applies max_roll_deg
+    return {k * err, gamma_deg, false};  // roll_angle() applies max_roll_deg
 }
 
 }  // namespace path_mode

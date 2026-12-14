@@ -519,7 +519,7 @@ class Controller:
                 # in sync with the new defaults.
                 self.cruise_live = values
                 self._cruise(values,
-                             "saved to cruise_mode.hpp -- takes effect after Compile & Flash")
+                             "saved to cruise_mode.hpp + main.cpp -- takes effect after Compile & Flash")
         except fc.ControlError as e:
             self._cruise(None, str(e), err=True)
         except (OSError, RuntimeError) as e:
