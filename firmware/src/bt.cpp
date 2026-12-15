@@ -96,7 +96,7 @@ uint32_t tx_free() {
 // The copy runs with IRQs ENABLED: the TXE ISR only reads [tail, head), so
 // bytes written past head are invisible to it until head is published in
 // one aligned 32-bit store. Masking IRQs across a whole telemetry frame
-// (~150 B, ~280 us at 8 MHz -- over 3 byte times at 115200) overran the
+// (~160 B, ~300 us at 8 MHz -- over 3 byte times at 115200) overran the
 // USART1 (GPS) and USART3 (iBus) RX holding registers.
 bool tx_enqueue(const uint8_t* data, uint32_t n) {
     if (n > tx_free()) return false;
@@ -375,6 +375,8 @@ void send_telemetry() {
     t.pwm_s2_us = g_telemetry.pwm_s2_us;
     t.reserved0 = 0;
     t.yaw_rate_dps = g_telemetry.yaw_rate_dps;
+    t.roll_rate_dps = g_telemetry.roll_rate_dps;
+    t.pitch_rate_dps = g_telemetry.pitch_rate_dps;
     uint8_t frame[6 + sizeof(Telemetry)];
     uint32_t n = build_frame(kRspTelemetry, reinterpret_cast<const uint8_t*>(&t),
                              sizeof(Telemetry), frame);

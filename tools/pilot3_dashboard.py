@@ -281,9 +281,12 @@ def telemetry_msg(f, last_seq):
         "ground_speed_mps": f[9 + NUM_CHANNELS + 2 + 19],
         "pitch_target_deg": f[9 + NUM_CHANNELS + 2 + 20],
         "roll_target_deg": f[9 + NUM_CHANNELS + 2 + 21],
-        # Throttle pulse to the ESC (+22); +23 is struct padding.
+        # Throttle pulse to the ESC (+22); +23 is struct padding. Calibrated
+        # body-Z yaw and SAM's filtered Euler roll/pitch rates follow.
         "pwm_s2_us": f[9 + NUM_CHANNELS + 2 + 22],
         "yaw_rate_dps": f[9 + NUM_CHANNELS + 2 + 24],
+        "roll_rate_dps": f[9 + NUM_CHANNELS + 2 + 25],
+        "pitch_rate_dps": f[9 + NUM_CHANNELS + 2 + 26],
     }
 
 

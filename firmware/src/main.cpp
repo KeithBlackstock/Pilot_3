@@ -130,8 +130,8 @@ constexpr uint32_t kGpsStaleLoops = 100;
 
 // WiFi dashboard link (USART2, see bt.cpp): host commands are serviced
 // every tick and a telemetry frame is pushed every Nth iteration (~10 Hz).
-// At 115200 baud a 154-byte frame takes ~13 ms on the wire, so 10 Hz uses
-// ~13% of the line -- headroom for RD32/WR32 responses -- and matches the
+// At 115200 baud a 166-byte frame takes ~14 ms on the wire, so 10 Hz uses
+// ~14% of the line -- headroom for RD32/WR32 responses -- and matches the
 // dashboard's default 10 Hz poll, so every pushed frame reaches the page
 // and the blackbox.
 constexpr uint32_t kBtStreamEveryN = static_cast<uint32_t>(kLoopHz / 10.0f);
@@ -364,6 +364,8 @@ int main() {
         g_telemetry.roll_deg  = filter.roll_deg();
         g_telemetry.pitch_deg = filter.pitch_deg();
         g_telemetry.yaw_rate_dps = s.gyro_dps[2];
+        g_telemetry.roll_rate_dps = roll_rate_d;
+        g_telemetry.pitch_rate_dps = pitch_rate_d;
 
         baro_dt_s += dt_s;
         bmp280::Reading r;

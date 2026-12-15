@@ -66,6 +66,9 @@ struct Telemetry {
     uint16_t reserved0;
     // Calibrated body-Z yaw rate, positive for nose-right rotation.
     float yaw_rate_dps;
+    // Filtered Euler rates used by SAM's D terms (same sign as roll/pitch).
+    float roll_rate_dps;
+    float pitch_rate_dps;
 };
 
 // Layout is hand-mirrored in tools/pilot3_attitude_monitor.py's struct
@@ -75,7 +78,7 @@ struct Telemetry {
 static_assert(sizeof(Telemetry) == 4 + 4 * 5 + 4 * 3 + 2 * ibus::kNumChannels + 2 * 2
                                    + 4 * 5 + 4 * 3 + 2 * 2
                                    + 2 * 4 + 4 * 2 + 4 * 2
-                                   + 4 * 4 + 2 * 2 + 4,
+                                   + 4 * 4 + 2 * 2 + 4 * 3,
               "Telemetry layout changed -- update pilot3_attitude_monitor.py's struct format too");
 
 // Fixed SRAM address: must match kTelemetryAddr in
