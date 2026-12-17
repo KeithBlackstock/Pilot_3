@@ -1,7 +1,7 @@
 // Angle-command loop for pitch and roll: P on the angle error (with a soft
 // center: gain ramps up with error, see soft_p), D on the corresponding Euler
-// angle rate, plus absolute-attitude-tapered stick feedforward. Stateless (no
-// integrator, no filter state). The P term uses the complementary-filter angle
+// angle rate, plus attitude-shaped stick feedforward. Stateless (no integrator,
+// no filter state). The P term uses the complementary-filter angle
 // (gyro-led short term, so brief linear accelerations from launch/throttle/
 // vibration are mostly rejected); D opposes angular velocity; FF provides
 // immediate stick response. The combined output has one authority clamp, with
@@ -11,9 +11,10 @@
 // differential slot) asks for +-max_pitch_deg, full CH1 (common slot) for
 // +-max_roll_deg, centered sticks ask for level. Both stabilize and direct use
 // the same deadband and normalized soft-P-shaped stick expo; direct then bypasses
-// the attitude loop. FF adds ff * normalized_stick * 500 us, scaled by
-// clamp(1 - |angle| / max_angle, 0, 1), on each axis. PATH's direct roll and
-// pitch angle requests omit FF. All gains are dashboard-tunable.
+// the attitude loop. FF adds ff * normalized_stick * 500 us on each axis.
+// Pitch and same-direction roll FF scale by clamp(1 - |angle| / max_angle, 0, 1);
+// opposite-direction roll FF stays untapered to preserve rollout authority.
+// PATH's direct roll and pitch angle requests omit FF. All gains are dashboard-tunable.
 //
 // V-tail: pitch is the differential S1/S4 term (ch2), roll is the common term
 // (ch1) -- see the mix comment in main.cpp (3CH: yaw induces roll).
@@ -22,7 +23,7 @@
 // after the axis fix in main.cpp): a surface offset u moves the angle in the direction of
 // `sign * u`, so the request for a stick offset s is `sign * s_norm * max`
 // and the P-D output is -sign * (kp * (angle - request) + kd * rate). FF is
-// then added with its attitude taper, without another sign multiplication.
+// then added with the applicable taper, without another sign multiplication.
 // A stick pushed the way it would push the surface asks for the angle that
 // surface would produce. The gyro rate shares the angle's sign convention
 // (the complementary filter integrates it into the angle).
@@ -156,17 +157,20 @@ inline float soft_p(float kp, float err_deg) {
 
 inline float track(const Config& c, float stick_offset_us, float angle_deg, float rate_dps,
                    float max_angle_deg, float sign, float kp, float kd, float ff, float trim_deg,
-                   float stick_reference_angle_deg, float* target_deg = nullptr) {
+                   float stick_reference_angle_deg, float* target_deg = nullptr,
+                   bool full_unwind_ff = false) {
     float stick = stick_norm(c, stick_offset_us, stick_reference_angle_deg);
     // Trim is a real angle (not scaled by sign) added to the stick's request.
     float request_deg = sign * stick * max_angle_deg + trim_deg;
     if (target_deg) *target_deg = request_deg;
     // FF is shaped stick pass-through, so unlike the angle request and P-D
-    // terms it needs no sign multiplication. Taper it on absolute measured
-    // attitude: full at level, zero at the configured maximum and beyond.
+    // terms it needs no sign multiplication. Taper same-direction commands on
+    // absolute measured attitude: full at level, zero at the configured maximum
+    // and beyond. Roll preserves full FF when the stick opposes the bank.
     float angle_mag = angle_deg < 0.0f ? -angle_deg : angle_deg;
     float ff_taper = max_angle_deg > 0.0f ? 1.0f - angle_mag / max_angle_deg : 0.0f;
     ff_taper = clamp_range(ff_taper, 0.0f, 1.0f);
+    if (full_unwind_ff && stick_offset_us * angle_deg < 0.0f) ff_taper = 1.0f;
     float out = -sign * (soft_p(kp, angle_deg - request_deg) + kd * rate_dps)
               + ff * stick * kStickFullUs * ff_taper;
     if (out > c.max_output_us) return c.max_output_us;
@@ -211,7 +215,7 @@ inline float roll(const Config& c, float stick_offset_us, float roll_deg, float 
                   float* target_deg = nullptr) {
     return track(c, stick_offset_us, roll_deg, roll_rate_dps,
                  c.max_roll_deg, c.roll_sign, c.roll_kp, c.roll_kd, c.roll_ff, 0.0f,
-                 kDefaults.max_roll_deg, target_deg);
+                 kDefaults.max_roll_deg, target_deg, true);
 }
 
 }  // namespace attitude_level
