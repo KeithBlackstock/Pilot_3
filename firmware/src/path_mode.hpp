@@ -1,6 +1,7 @@
 // PATH mode: waypoint steering and altitude hold (header-only, no I/O).
 //
-// Proportional heading steering: bank_deg = k_path * heading_error_deg. The
+// Proportional-plus-damping heading steering:
+// bank_deg = k_path_p * heading_error_deg - k_path_d * heading_rate_dps. The
 // result is a roll *angle* request (clamped to attitude_level's max_roll_deg
 // by roll_angle(); there is no separate PATH bank limit) that replaces the CH1
 // stick request ahead of attitude_level::roll_angle().
@@ -56,7 +57,7 @@ struct Waypoint {
 
 struct Config {
     uint32_t count;          // waypoints loaded (0 = PATH disabled)
-    float k_path;            // bank deg per deg of heading error
+    float k_path_p;          // bank deg per deg of heading error
     float capture_radius_m;  // waypoint reached inside this distance
     float declination_deg;   // magnetic -> true, + = east
     Waypoint wp[kMaxWaypoints];
@@ -66,6 +67,7 @@ struct Config {
     float k_h;               // altitude error -> climb command, 1/s
     float climb_max_mps;     // positive climb-command limit
     float descent_max_mps;   // positive descent-command magnitude
+    float k_path_d;          // bank deg per deg/s of heading rate
 };
 
 constexpr float kMaxCaptureM = 500.0f;
@@ -128,8 +130,8 @@ inline bool available(const Config& c, bool gps_3d, bool heading_ok, bool rx_ok,
 // keep the original target. The stick offsets and roll are used for abort/TIP.
 // Returns both the bank request and the altitude controller's flight-path angle.
 inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_t lon_e7,
-                   float heading_deg, float pilot_roll_us, float pilot_pitch_us, float roll_deg,
-                   float altitude_m, float ground_speed_mps) {
+                   float heading_deg, float heading_rate_dps, float pilot_roll_us, float pilot_pitch_us,
+                   float roll_deg, float altitude_m, float ground_speed_mps) {
     if (!want) {
         st.engaged = false;
         st.tip = false;
@@ -196,8 +198,9 @@ inline Output step(State& st, const Config& c, bool want, int32_t lat_e7, int32_
     // way round (bearing 350, heading 10 -> -20, not +340). This is turn
     // direction, not heading normalization -- that happens in main.cpp.
     float err = wrap180(bearing - heading_deg);
-    float k = clampf(c.k_path, 0.0f, 5.0f);
-    return {k * err, gamma_deg, false};  // roll_angle() applies max_roll_deg
+    float k_p = clampf(c.k_path_p, 0.0f, 5.0f);
+    float k_d = clampf(c.k_path_d, 0.0f, 2.0f);
+    return {k_p * err - k_d * heading_rate_dps, gamma_deg, false};  // roll_angle() applies max_roll_deg
 }
 
 }  // namespace path_mode

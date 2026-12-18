@@ -263,7 +263,7 @@ def write_waypoints(points):
 def read_waypoints(link):
     """Read the route out of g_path_config (RAM) as [[lat, lon], ...] degrees
     -- what PATH would fly right now. Layout mirrors path_mode::Config:
-    count (u32), k_path, capture_radius_m, declination_deg, then wp[16] of
+    count (u32), k_path_p, capture_radius_m, declination_deg, then wp[16] of
     (lat_e7, lon_e7) int32 pairs."""
     addr = symbol_address("g_path_config")
     n_words = 4 + 2 * 16  # header + kMaxWaypoints pairs
@@ -293,7 +293,7 @@ def push_waypoints(link, points):
     addr = symbol_address("g_path_config")
     # Array first, count LAST: PATH re-reads the config every loop tick, and
     # this order means it never sees a new count pointing at a half-written
-    # array. The header tunables (k_path, capture radius, declination, and
+    # array. The header tunables (k_path_p, capture radius, declination, and
     # the fields after the array) are untouched.
     for i, (lat_e7, lon_e7) in enumerate(pairs):
         link.write_word(addr + 16 + 8 * i,
@@ -345,7 +345,7 @@ PATH_DECL_RE = re.compile(
     r"(volatile path_mode::Config g_path_config = \{[^,]+,[^,]+,[^,]+, )[-+0-9.eEf]+"
     r"(, \{\}, [^}]+\};  // PATH-DEFAULTS-LINE)")
 # Byte offset of declination_deg in path_mode::Config: uint32 count, float
-# k_path, float capture_radius_m come first. (Fields appended after the
+# k_path_p, float capture_radius_m come first. (Fields appended after the
 # waypoint array -- abort_deadband_us, tip_bank_deg -- don't affect this
 # offset.)
 PATH_DECL_BYTE_OFFSET = 12
@@ -527,7 +527,7 @@ PATH_ALTITUDE_BYTE_OFFSET = (4 + 2 * 16 + 2) * 4
 PATH_ALTITUDE_RE = re.compile(
     r"(volatile path_mode::Config g_path_config = \{[^,]+, [^,]+, [^,]+, [^,]+, "
     r"\{\}, [^,]+, [^,]+, )[-+0-9.eEf]+, [-+0-9.eEf]+, [-+0-9.eEf]+"
-    r"(\};  // PATH-DEFAULTS-LINE)")
+    r"(, [-+0-9.eEf]+\};  // PATH-DEFAULTS-LINE)")
 
 
 def validate_cruise(values):
