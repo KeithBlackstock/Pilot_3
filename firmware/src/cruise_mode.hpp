@@ -27,7 +27,7 @@
 //
 // GPS degradation: with no fix or a stale stream the speed feedback is
 // frozen and the P output is meaningless, so gps_ok=false drops to
-// min_throttle_us (a glide) until it returns or the pilot takes over.
+// min_throttle_us (low power by default, not motor-off) until it returns or the pilot takes over.
 //
 // Tunables live in g_cruise_config (RAM, defined in main.cpp) so the
 // dashboard can change them live over SWD/WiFi; they are re-read every loop
@@ -47,7 +47,7 @@ struct Config {
     float target_mps;      // ground-speed setpoint
 };
 
-constexpr Config kDefaults = {50.0f, 1100.0f, 1900.0f, 12.0f};  // CRUISE-DEFAULTS-LINE
+constexpr Config kDefaults = {50.0f, 1300.0f, 1900.0f, 12.0f};  // CRUISE-DEFAULTS-LINE
 
 constexpr float kMaxKp = 500.0f;
 constexpr float kMaxTargetMps = 40.0f;
