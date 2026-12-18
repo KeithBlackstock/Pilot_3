@@ -66,7 +66,7 @@ struct Telemetry {
     uint16_t reserved0;
     // Calibrated body-Z yaw rate, positive for nose-right rotation.
     float yaw_rate_dps;
-    // Filtered Euler rates used by SAM's D terms (same sign as roll/pitch).
+    // Filtered Euler rates used by SAM's rate attenuation (same sign as roll/pitch).
     float roll_rate_dps;
     float pitch_rate_dps;
 };

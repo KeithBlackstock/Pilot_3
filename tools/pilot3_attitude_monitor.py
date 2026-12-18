@@ -37,8 +37,8 @@ SRAM address:
     uint16_t pwm_s2_us;            (throttle pulse driven to the ESC; 1000 = off)
     uint16_t reserved0;
     float    yaw_rate_dps;         (calibrated body-Z rate; + = nose right)
-    float    roll_rate_dps;        (filtered Euler rate used by SAM's D term)
-    float    pitch_rate_dps;       (filtered Euler rate used by SAM's D term)
+    float    roll_rate_dps;        (filtered Euler rate used by SAM's rate attenuation)
+    float    pitch_rate_dps;       (filtered Euler rate used by SAM's rate attenuation)
 """
 import argparse
 import re

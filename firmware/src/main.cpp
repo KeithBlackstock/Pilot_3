@@ -45,7 +45,13 @@ volatile attitude_level::Config g_attitude_config = {
     attitude_level::kDefaults.pitch_sign,  attitude_level::kDefaults.roll_sign,
     attitude_level::kDefaults.max_pitch_deg, attitude_level::kDefaults.max_roll_deg,
     attitude_level::kDefaults.deadband_us, attitude_level::kDefaults.max_output_us,
-    attitude_level::kDefaults.trim_pitch_deg, attitude_level::kDefaults.trim_pitch_us};
+    attitude_level::kDefaults.trim_pitch_deg, attitude_level::kDefaults.trim_pitch_us,
+    attitude_level::kDefaults.s1_up_pwm_us, attitude_level::kDefaults.s1_up_deg,
+    attitude_level::kDefaults.s1_neutral_pwm_us, attitude_level::kDefaults.s1_neutral_deg,
+    attitude_level::kDefaults.s1_down_pwm_us, attitude_level::kDefaults.s1_down_deg,
+    attitude_level::kDefaults.s4_up_pwm_us, attitude_level::kDefaults.s4_up_deg,
+    attitude_level::kDefaults.s4_neutral_pwm_us, attitude_level::kDefaults.s4_neutral_deg,
+    attitude_level::kDefaults.s4_down_pwm_us, attitude_level::kDefaults.s4_down_deg};
 
 // Ground-zero pressure (Pa) for relative baro altitude. Set automatically
 // ~3 s after boot (see the main loop) and re-set live by the dashboard's
@@ -297,7 +303,7 @@ int main() {
     g_telemetry.mag_present = mag_ok ? 1 : 0;
 
     ComplementaryFilter filter;
-    attitude_level::RateLpf roll_rate_lpf, pitch_rate_lpf, yaw_rate_lpf;  // D-term gyro rates
+    attitude_level::RateLpf roll_rate_lpf, pitch_rate_lpf, yaw_rate_lpf;  // filtered gyro rates
     uint32_t loop_count = 0;
     uint32_t baro_settle = 0, baro_n = 0;  // boot-time ground zero state
     float baro_sum = 0.0f, baro_first = 0.0f, baro_lo = 0.0f, baro_hi = 0.0f;
@@ -335,18 +341,19 @@ int main() {
         // Bench-verified: raw X-roll reads right-wing-down negative, and raw
         // Z-yaw reads nose-right negative. Negate accel Y and gyro X/Z so roll
         // is right-wing-down positive and yaw is nose-right positive everywhere
-        // downstream: filter, telemetry, and the leveler's D term.
+        // downstream: filter, telemetry, and the leveler's rate attenuation.
         s.accel_g[1] = -s.accel_g[1];
         s.gyro_dps[0] = -s.gyro_dps[0];
         s.gyro_dps[2] = -s.gyro_dps[2];
         // Calibration accumulates the unbiased sample (a recal measures total
         // bias, not a delta), then the committed bias comes out of everything
-        // downstream: filter integration and the leveler's D term.
+        // downstream: filter integration and the leveler's rate attenuation.
         gyro_cal_add(s.gyro_dps);
         for (int i = 0; i < 3; ++i) s.gyro_dps[i] -= g_gyro_bias_dps[i];
         filter.update(s.accel_g[0], s.accel_g[1], s.accel_g[2],
                       s.gyro_dps[0], s.gyro_dps[1], s.gyro_dps[2], dt_s);
-        // D-term rates: use Euler rates, matching the angles regulated by P.
+        // Rates for P attenuation and PATH steering damping, matching the angles
+        // regulated by their P terms.
         // Low-pass all three (fixed cutoff, see attitude_level::kRateLpfHz).
         // Roll/pitch feed SAM; heading feeds PATH's steering damping. Run every
         // tick, in every mode, so the filters are warm when those modes engage.
@@ -554,7 +561,7 @@ int main() {
                 elev = 0;
                 rud = 0;
             } else {
-                // Direct mode uses the same deadband and soft-P-shaped stick expo
+                // Direct mode uses the same deadband and soft-center stick expo
                 // as stabilize, then scales the normalized axes back to surface us.
                 float roll_stick = attitude_level::stick_norm(
                     lvl, static_cast<float>(elev), attitude_level::kDefaults.max_roll_deg);

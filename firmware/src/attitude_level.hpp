@@ -1,16 +1,16 @@
-// Angle-command loop for pitch and roll: P on the angle error (with a soft
-// center: gain ramps up with error, see soft_p), D on the corresponding Euler
-// angle rate, plus attitude-shaped stick feedforward. Stateless (no integrator,
-// no filter state). The P term uses the complementary-filter angle
-// (gyro-led short term, so brief linear accelerations from launch/throttle/
-// vibration are mostly rejected); D opposes angular velocity; FF provides
-// immediate stick response. The combined output has one authority clamp, with
-// no rate limits or cascaded loops.
+// Angle-command loop for pitch and roll: linear P on the angle error, attenuated
+// by the corresponding Euler rotation speed, plus attitude-shaped stick
+// feedforward. Stateless (no integrator, no filter state). The P term uses the
+// complementary-filter angle (gyro-led short term, so brief linear accelerations
+// from launch/throttle/vibration are mostly rejected). D divides P by
+// 1 + kd * |rate|, reducing corrective authority as rotation speed rises without
+// adding a rate-driven surface command. FF provides immediate stick response.
+// The combined output has one authority clamp, with no rate limits or cascaded loops.
 //
 // The pilot's sticks are angle requests: full CH2 deflection (the pitch stick,
 // differential slot) asks for +-max_pitch_deg, full CH1 (common slot) for
 // +-max_roll_deg, centered sticks ask for level. Both stabilize and direct use
-// the same deadband and normalized soft-P-shaped stick expo; direct then bypasses
+// the same deadband and normalized soft-center stick expo; direct then bypasses
 // the attitude loop. FF adds ff * normalized_stick * 500 us on each axis.
 // Pitch and same-direction roll FF scale by clamp(1 - |angle| / max_angle, 0, 1);
 // opposite-direction roll FF stays untapered to preserve rollout authority.
@@ -23,7 +23,8 @@
 // Signs are bench-verified on the airframe (roll is right-wing-down positive
 // after the axis fix in main.cpp): a surface offset u moves the angle in the direction of
 // `sign * u`, so the request for a stick offset s is `sign * s_norm * max`
-// and the P-D output is -sign * (kp * (angle - request) + kd * rate). FF is
+// and the attenuated-P output is -sign * kp * (angle - request) /
+// (1 + kd * |rate|). FF is
 // then added with the applicable taper, without another sign multiplication.
 // A stick pushed the way it would push the surface asks for the angle that
 // surface would produce. The gyro rate shares the angle's sign convention
@@ -42,7 +43,7 @@ namespace attitude_level {
 struct Config {
     float pitch_kp;       // us of surface per degree of angle error
     float roll_kp;
-    float pitch_kd;       // us of surface per deg/s of Euler rate (damping)
+    float pitch_kd;       // inverse Euler-rate units; P divisor is 1 + kd * |rate|
     float roll_kd;
     float pitch_ff;       // normalized-stick fraction at level, before FF taper
     float roll_ff;
@@ -51,31 +52,45 @@ struct Config {
     float max_pitch_deg;  // angle requested at full pitch stick (ch2)
     float max_roll_deg;   // angle requested at full roll stick (ch1)
     float deadband_us;    // stick offset (us) around center that requests level
-    float max_output_us;  // authority limit on the combined P-D + FF output
+    float max_output_us;  // authority limit on the combined attenuated-P + FF output
     float trim_pitch_deg; // pitch angle held with centered sticks (+ = nose up)
     float trim_pitch_us;  // pitch subtrim added after the loop, all modes (+ = nose up)
+    float s1_up_pwm_us;   // dashboard deflection calibration; all six values 0 = uncalibrated
+    float s1_up_deg;      // signed physical angle, up positive / down negative
+    float s1_neutral_pwm_us;
+    float s1_neutral_deg;
+    float s1_down_pwm_us;
+    float s1_down_deg;
+    float s4_up_pwm_us;
+    float s4_up_deg;
+    float s4_neutral_pwm_us;
+    float s4_neutral_deg;
+    float s4_down_pwm_us;
+    float s4_down_deg;
 };
 
-constexpr Config kDefaults = {3.0f, 1.5f, 0.2f, 0.15f, 0.3f, 0.2f, -1.0f, 1.0f, 20.0f, 35.0f, 30.0f, 250.0f, 6.0f, 50.0f};  // DEFAULTS-LINE
+constexpr Config kDefaults = {3.0f, 1.5f, 0.01f, 0.01f, 0.3f, 0.2f, -1.0f, 1.0f, 20.0f, 35.0f, 30.0f, 250.0f, 6.0f, 125.0f, 1160.0f, 20.0f, 1350.0f, 15.0f, 1540.0f, 0.0f, 1840.0f, 20.0f, 1650.0f, 15.0f, 1460.0f, 0.0f};  // DEFAULTS-LINE
 
-// Cutoff of the one-pole low-pass on the gyro rate fed to the D term (see
+// Cutoff of the one-pole low-pass on the gyro rate fed to P attenuation (see
 // RateLpf). Deliberately not a live tunable: a mild fixed value (~4 ms of lag)
 // that just keeps vibration out of the servos. 0 disables it. Must stay below
 // the 100 Hz Nyquist of the 200 Hz loop.
 constexpr float kRateLpfHz = 40.0f;
 
-// Width (deg) of the soft center on the P term (see soft_p). Fixed, not a
-// live tunable; 0 would restore the plain linear P.
-constexpr float kSoftCenterDeg = 5.0f;
+// Width (deg) of the soft center on stick expo. Fixed, not a live tunable;
+// 0 would restore linear stick travel after the deadband.
+constexpr float kStickSoftCenterDeg = 5.0f;
 
 constexpr float kMaxKp = 20.0f;
-constexpr float kMaxKd = 5.0f;
+constexpr float kMaxKd = 0.1f;
 constexpr float kMaxFf = 1.0f;
 constexpr float kMaxAngleDeg = 60.0f;
 constexpr float kMaxDeadbandUs = 200.0f;
 constexpr float kStickFullUs = 500.0f;  // full stick deflection from center
 constexpr float kMaxOutputLimitUs = 500.0f;
 constexpr float kMaxTrimUs = 200.0f;
+constexpr float kMaxCalPwmUs = 2100.0f;
+constexpr float kMaxCalAngleDeg = 90.0f;
 
 }  // namespace attitude_level
 
@@ -106,10 +121,22 @@ inline Config snapshot() {
     c.max_output_us = clamp_range(g_attitude_config.max_output_us, 0.0f, kMaxOutputLimitUs);
     c.trim_pitch_deg = clamp_range(g_attitude_config.trim_pitch_deg, -kMaxAngleDeg, kMaxAngleDeg);
     c.trim_pitch_us  = clamp_range(g_attitude_config.trim_pitch_us, -kMaxTrimUs, kMaxTrimUs);
+    c.s1_up_pwm_us = clamp_range(g_attitude_config.s1_up_pwm_us, 0.0f, kMaxCalPwmUs);
+    c.s1_up_deg = clamp_range(g_attitude_config.s1_up_deg, -kMaxCalAngleDeg, kMaxCalAngleDeg);
+    c.s1_neutral_pwm_us = clamp_range(g_attitude_config.s1_neutral_pwm_us, 0.0f, kMaxCalPwmUs);
+    c.s1_neutral_deg = clamp_range(g_attitude_config.s1_neutral_deg, -kMaxCalAngleDeg, kMaxCalAngleDeg);
+    c.s1_down_pwm_us = clamp_range(g_attitude_config.s1_down_pwm_us, 0.0f, kMaxCalPwmUs);
+    c.s1_down_deg = clamp_range(g_attitude_config.s1_down_deg, -kMaxCalAngleDeg, kMaxCalAngleDeg);
+    c.s4_up_pwm_us = clamp_range(g_attitude_config.s4_up_pwm_us, 0.0f, kMaxCalPwmUs);
+    c.s4_up_deg = clamp_range(g_attitude_config.s4_up_deg, -kMaxCalAngleDeg, kMaxCalAngleDeg);
+    c.s4_neutral_pwm_us = clamp_range(g_attitude_config.s4_neutral_pwm_us, 0.0f, kMaxCalPwmUs);
+    c.s4_neutral_deg = clamp_range(g_attitude_config.s4_neutral_deg, -kMaxCalAngleDeg, kMaxCalAngleDeg);
+    c.s4_down_pwm_us = clamp_range(g_attitude_config.s4_down_pwm_us, 0.0f, kMaxCalPwmUs);
+    c.s4_down_deg = clamp_range(g_attitude_config.s4_down_deg, -kMaxCalAngleDeg, kMaxCalAngleDeg);
     return c;
 }
 
-// One-pole low-pass for the gyro rate used by the D term (the angle estimate
+// One-pole low-pass for the gyro rate used by P attenuation (the angle estimate
 // keeps the raw gyro). Discretised with the measured dt so loop overruns
 // don't shift the cutoff. cutoff_hz <= 0 passes the input straight through and
 // tracks it, so enabling the filter live doesn't start from a stale state.
@@ -133,27 +160,26 @@ struct RateLpf {
 };
 
 // Stick offset -> [-1, 1], zero inside the deadband and ramping from there
-// (no jump at the deadband edge). The remaining travel gets the same soft-center
-// shape as soft_p, normalized to preserve full stick. reference_angle_deg converts
-// the P term's degree-based soft center into a fraction of full stick; callers use
-// the default axis limit so live angle-limit tuning does not change stick feel.
+// (no jump at the deadband edge). The remaining travel gets a soft-center
+// shape, normalized to preserve full stick. reference_angle_deg converts the
+// degree-based soft-center width into a fraction of full stick; callers use the
+// default axis limit so live angle-limit tuning does not change stick feel.
 inline float stick_norm(const Config& c, float stick_offset_us, float reference_angle_deg) {
     float mag = stick_offset_us < 0.0f ? -stick_offset_us : stick_offset_us;
     if (mag <= c.deadband_us) return 0.0f;
     float n = (mag - c.deadband_us) / (kStickFullUs - c.deadband_us);
     if (n > 1.0f) n = 1.0f;
-    float soft = kSoftCenterDeg / reference_angle_deg;
+    float soft = kStickSoftCenterDeg / reference_angle_deg;
     n = (1.0f + soft) * n * n / (n + soft);
     return stick_offset_us < 0.0f ? -n : n;
 }
 
-// Soft-center P term: kp * e * |e| / (|e| + s). The effective gain ramps from
-// ~0 at zero error (kp*e^2/s for |e| << s, so small errors barely move the
-// surfaces) to kp at large error (-> kp*e for |e| >> s), so full authority is
-// kept. At |e| == s the gain is kp/2. Odd and continuous; slope 0 at e = 0.
-inline float soft_p(float kp, float err_deg) {
-    float mag = err_deg < 0.0f ? -err_deg : err_deg;
-    return kp * err_deg * mag / (mag + kSoftCenterDeg);
+// Linear P attenuated by rotation speed. At |rate_dps| == 1 / kd the P output
+// is halved; kd == 0 disables attenuation. Using rate magnitude makes the
+// caution response independent of rotation direction.
+inline float attenuated_p(float kp, float err_deg, float kd, float rate_dps) {
+    float rate_mag = rate_dps < 0.0f ? -rate_dps : rate_dps;
+    return kp * err_deg / (1.0f + kd * rate_mag);
 }
 
 // Feedforward in us for a normalized stick, real (track) or equivalent (PATH's
@@ -182,7 +208,7 @@ inline float track(const Config& c, float stick_offset_us, float angle_deg, floa
     // Trim is a real angle (not scaled by sign) added to the stick's request.
     float request_deg = sign * stick * max_angle_deg + trim_deg;
     if (target_deg) *target_deg = request_deg;
-    float out = -sign * (soft_p(kp, angle_deg - request_deg) + kd * rate_dps)
+    float out = -sign * attenuated_p(kp, angle_deg - request_deg, kd, rate_dps)
               + feedforward(stick, angle_deg, max_angle_deg, ff, full_unwind_ff);
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
@@ -190,14 +216,15 @@ inline float track(const Config& c, float stick_offset_us, float angle_deg, floa
 }
 
 // Roll loop driven by an angle request (deg, filter frame: right wing down
-// positive) instead of a stick offset -- used by PATH. Same P-D law, FF and
-// output limit as track(), with FF on the equivalent stick; the request is
+// positive) instead of a stick offset -- used by PATH. Same attenuated-P law, FF
+// and output limit as track(), with FF on the equivalent stick; the request is
 // clamped to max_roll_deg.
 inline float roll_angle(const Config& c, float request_deg, float roll_deg, float roll_rate_dps,
                         float* target_deg = nullptr) {
     request_deg = clamp_range(request_deg, -c.max_roll_deg, c.max_roll_deg);
     if (target_deg) *target_deg = request_deg;
-    float out = -c.roll_sign * (soft_p(c.roll_kp, roll_deg - request_deg) + c.roll_kd * roll_rate_dps)
+    float out = -c.roll_sign * attenuated_p(c.roll_kp, roll_deg - request_deg,
+                                            c.roll_kd, roll_rate_dps)
               + feedforward(equivalent_stick(request_deg, c.max_roll_deg, c.roll_sign),
                             roll_deg, c.max_roll_deg, c.roll_ff, true);
     if (out > c.max_output_us) return c.max_output_us;
@@ -213,7 +240,8 @@ inline float roll_angle(const Config& c, float request_deg, float roll_deg, floa
 inline float pitch_angle(const Config& c, float request_deg, float pitch_deg, float pitch_rate_dps,
                          float* target_deg = nullptr) {
     if (target_deg) *target_deg = request_deg;
-    float out = -c.pitch_sign * (soft_p(c.pitch_kp, pitch_deg - request_deg) + c.pitch_kd * pitch_rate_dps)
+    float out = -c.pitch_sign * attenuated_p(c.pitch_kp, pitch_deg - request_deg,
+                                             c.pitch_kd, pitch_rate_dps)
               + feedforward(equivalent_stick(request_deg - c.trim_pitch_deg, c.max_pitch_deg, c.pitch_sign),
                             pitch_deg, c.max_pitch_deg, c.pitch_ff, false);
     if (out > c.max_output_us) return c.max_output_us;

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- Pilot_3 live dashboard. Served by tools/pilot3_dashboard.py, which also
-     pushes telemetry JSON over WebSocket. No build step. The Waypoints map
-     loads Leaflet from cdnjs and tiles from OpenStreetMap (needs internet);
-     the rest of the page works without it. -->
+<!-- Pilot3D experimental live dashboard. Served by tools/pilot3_dashboard.py,
+     which also pushes telemetry JSON over WebSocket. No build step. The
+     Waypoints map loads Leaflet from cdnjs and tiles from OpenStreetMap
+     (needs internet); the rest of the page works without it. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Pilot_3 Dashboard</title>
+<title>Pilot3D Dashboard</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <style>
@@ -78,7 +78,7 @@
 </head>
 <body>
 <header>
-  <h1>Pilot_3</h1>
+  <h1>Pilot3D <span style="font-size:12px;color:var(--warn)">experimental</span></h1>
   <span id="status"><span class="dot"></span><span id="status-text">connecting…</span></span>
 </header>
 
@@ -159,7 +159,9 @@
     <div id="channels"></div>
     <div class="readouts" style="margin-top:12px">
       <div class="readout"><div class="val" id="pwm-s1">–</div><div class="lbl">PWM S1</div></div>
+      <div class="readout"><div class="val" id="deflection-s1">–</div><div class="lbl">S1 deflection</div></div>
       <div class="readout"><div class="val" id="pwm-s4">–</div><div class="lbl">PWM S4</div></div>
+      <div class="readout"><div class="val" id="deflection-s4">–</div><div class="lbl">S4 deflection</div></div>
       <div class="readout"><div class="val" id="pwm-s2">–</div><div class="lbl">Throttle S2</div></div>
     </div>
   </section>
@@ -172,13 +174,13 @@
 
   <section class="card">
     <h2>Stability Assist Mode (SAM, CH6)</h2>
-    <div class="stats" style="margin-bottom:8px">Sticks request angles; P on accel angle, D on Euler rate, plus stick feedforward tapered to zero at each configured absolute angle limit.
+    <div class="stats" style="margin-bottom:8px">Sticks request angles; linear P is divided by 1 + Kd × |Euler rate| (Kd 0.01 halves P at 100 °/s), plus stick feedforward tapered to zero at each configured absolute angle limit.
       State: <span class="modebadge" id="lvl-state">–</span></div>
     <div class="cfg" id="cfg">
       <label for="cfg-pitch_kp">Pitch Kp (µs/°)</label><input id="cfg-pitch_kp" type="number" step="0.1" min="0" max="20">
       <label for="cfg-roll_kp">Roll Kp (µs/°)</label><input id="cfg-roll_kp" type="number" step="0.1" min="0" max="20">
-      <label for="cfg-pitch_kd">Pitch Kd (µs per °/s)</label><input id="cfg-pitch_kd" type="number" step="0.05" min="0" max="5">
-      <label for="cfg-roll_kd">Roll Kd (µs per °/s)</label><input id="cfg-roll_kd" type="number" step="0.05" min="0" max="5">
+      <label for="cfg-pitch_kd">Pitch Kd (rate attenuation)</label><input id="cfg-pitch_kd" type="number" step="0.001" min="0" max="0.1">
+      <label for="cfg-roll_kd">Roll Kd (rate attenuation)</label><input id="cfg-roll_kd" type="number" step="0.001" min="0" max="0.1">
       <label for="cfg-pitch_ff">Pitch FF (stick fraction)</label><input id="cfg-pitch_ff" type="number" step="0.05" min="0" max="1">
       <label for="cfg-roll_ff">Roll FF (stick fraction)</label><input id="cfg-roll_ff" type="number" step="0.05" min="0" max="1">
       <label for="cfg-pitch_sign">Pitch Direction</label>
@@ -189,6 +191,19 @@
       <label for="cfg-max_roll_deg">Max roll (±°, full stick)</label><input id="cfg-max_roll_deg" type="number" step="1" min="0" max="60">
       <label for="cfg-trim_pitch_deg">SAM pitch trim (°, + = nose up)</label><input id="cfg-trim_pitch_deg" type="number" step="0.5" min="-60" max="60">
       <label for="cfg-trim_pitch_us">Pitch Trim (µs, all modes, + = nose up)</label><input id="cfg-trim_pitch_us" type="number" step="1" min="-200" max="200">
+      <label for="cfg-s1_up_pwm_us">S1 full-up reference PWM (µs)</label><input id="cfg-s1_up_pwm_us" type="number" step="1" min="0" max="2100">
+      <label for="cfg-s1_up_deg">S1 full-up angle (°, +)</label><input id="cfg-s1_up_deg" type="number" step="0.1" min="-90" max="90">
+      <label for="cfg-s1_neutral_pwm_us">S1 neutral reference PWM (µs)</label><input id="cfg-s1_neutral_pwm_us" type="number" step="1" min="0" max="2100">
+      <label for="cfg-s1_neutral_deg">S1 neutral angle (°)</label><input id="cfg-s1_neutral_deg" type="number" step="0.1" min="-90" max="90">
+      <label for="cfg-s1_down_pwm_us">S1 full-down reference PWM (µs)</label><input id="cfg-s1_down_pwm_us" type="number" step="1" min="0" max="2100">
+      <label for="cfg-s1_down_deg">S1 full-down angle (°, −)</label><input id="cfg-s1_down_deg" type="number" step="0.1" min="-90" max="90">
+      <label for="cfg-s4_up_pwm_us">S4 full-up reference PWM (µs)</label><input id="cfg-s4_up_pwm_us" type="number" step="1" min="0" max="2100">
+      <label for="cfg-s4_up_deg">S4 full-up angle (°, +)</label><input id="cfg-s4_up_deg" type="number" step="0.1" min="-90" max="90">
+      <label for="cfg-s4_neutral_pwm_us">S4 neutral reference PWM (µs)</label><input id="cfg-s4_neutral_pwm_us" type="number" step="1" min="0" max="2100">
+      <label for="cfg-s4_neutral_deg">S4 neutral angle (°)</label><input id="cfg-s4_neutral_deg" type="number" step="0.1" min="-90" max="90">
+      <label for="cfg-s4_down_pwm_us">S4 full-down reference PWM (µs)</label><input id="cfg-s4_down_pwm_us" type="number" step="1" min="0" max="2100">
+      <label for="cfg-s4_down_deg">S4 full-down angle (°, −)</label><input id="cfg-s4_down_deg" type="number" step="0.1" min="-90" max="90">
+      <div class="note" style="grid-column:1/-1">Measure each surface in level-bench SAM and enter the final PWM and signed angle at full-up, neutral, and full-down. All six references zero disables that surface's readout.</div>
       <label for="cfg-deadband_us">Stick center deadband (±µs)</label><input id="cfg-deadband_us" type="number" step="5" min="0" max="200">
       <label for="cfg-max_output_us">Max authority (±µs)</label><input id="cfg-max_output_us" type="number" step="10" min="0" max="500">
     </div>
@@ -220,8 +235,9 @@
 
   <section class="card">
     <h2>Firmware</h2>
-    <button class="danger" id="btn-flash">Compile &amp; Flash</button>
-    <div class="note" id="job-note">Builds firmware/ and flashes the connected FC over SWD.</div>
+    <button class="danger" id="btn-flash">Compile &amp; Flash Pilot3D</button>
+    <div class="note">Target: this branch's firmware/ directory and pilot3_fw.elf.</div>
+    <div class="note" id="job-note">Builds the experimental firmware and flashes the connected FC over SWD.</div>
     <pre id="joblog" hidden></pre>
   </section>
 </div>
@@ -287,7 +303,7 @@ function setStatus(cls, text) {
 }
 
 // ---- leveler config + firmware job ----
-const CFG_FIELDS = ["pitch_kp", "roll_kp", "pitch_kd", "roll_kd", "pitch_ff", "roll_ff", "pitch_sign", "roll_sign", "max_pitch_deg", "max_roll_deg", "deadband_us", "max_output_us", "trim_pitch_deg", "trim_pitch_us"];
+const CFG_FIELDS = ["pitch_kp", "roll_kp", "pitch_kd", "roll_kd", "pitch_ff", "roll_ff", "pitch_sign", "roll_sign", "max_pitch_deg", "max_roll_deg", "deadband_us", "max_output_us", "trim_pitch_deg", "trim_pitch_us", "s1_up_pwm_us", "s1_up_deg", "s1_neutral_pwm_us", "s1_neutral_deg", "s1_down_pwm_us", "s1_down_deg", "s4_up_pwm_us", "s4_up_deg", "s4_neutral_pwm_us", "s4_neutral_deg", "s4_down_pwm_us", "s4_down_deg"];
 let ws = null;
 let cfgLoaded = {};   // last values known to be on the FC
 
@@ -327,6 +343,23 @@ function validValues() {
   const v = cfgValues();
   if (Object.values(v).some(x => Number.isNaN(x))) { cfgNote("Enter a number in every field.", true); return null; }
   return v;
+}
+
+// Piecewise-linear physical surface angle from the final driven PWM. Values
+// outside the measured range clamp to the corresponding calibration endpoint.
+function surfaceDeflection(surface, pwm, v) {
+  const upPwm = v[surface + "_up_pwm_us"], upDeg = v[surface + "_up_deg"],
+        neutralPwm = v[surface + "_neutral_pwm_us"], neutralDeg = v[surface + "_neutral_deg"],
+        downPwm = v[surface + "_down_pwm_us"], downDeg = v[surface + "_down_deg"];
+  const refs = [upPwm, upDeg, neutralPwm, neutralDeg, downPwm, downDeg];
+  if (refs.some(x => !Number.isFinite(x)) || refs.every(x => x === 0)) return null;
+  if (!((upPwm < neutralPwm && neutralPwm < downPwm) ||
+        (downPwm < neutralPwm && neutralPwm < upPwm))) return null;
+  if (!(upDeg > neutralDeg && neutralDeg > downDeg)) return null;
+  const towardUp = (pwm - neutralPwm) * (upPwm - neutralPwm) >= 0;
+  const endPwm = towardUp ? upPwm : downPwm, endDeg = towardUp ? upDeg : downDeg;
+  const t = Math.max(0, Math.min(1, (pwm - neutralPwm) / (endPwm - neutralPwm)));
+  return neutralDeg + t * (endDeg - neutralDeg);
 }
 
 document.getElementById("btn-apply").onclick = () => { const v = validValues(); if (v) sendCmd({ cmd: "set_config", values: v }); };
@@ -490,7 +523,7 @@ function finishBlackbox() {
     return;
   }
 
-  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "pitch_rate_dps", "roll_deg", "roll_target_deg", "roll_rate_dps", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg", ...BLACKBOX_CONFIG_FIELDS];
+  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "pitch_rate_dps", "roll_deg", "roll_target_deg", "roll_rate_dps", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "s1_deflection_deg", "s4_deflection_deg", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg", ...BLACKBOX_CONFIG_FIELDS];
   const csv = [header, ...capture.rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   const samples = capture.rows.length;
   const partial = capture.disconnected || capture.gaps;
@@ -513,11 +546,15 @@ function captureBlackbox(m) {
   const attitudeActive = m.ibus_ch[5] > 1300 && m.ibus_ch[5] <= 2100;
   // Position only with a 2D/3D fix (same test as the GPS card); blank otherwise.
   const gpsFix = m.gps && m.gps.fix >= 2;
+  const s1Deflection = surfaceDeflection("s1", m.pwm_s1_us, cfgLoaded),
+        s4Deflection = surfaceDeflection("s4", m.pwm_s4_us, cfgLoaded);
   blackbox.rows.push([
     ((now - blackbox.startedAt) / 1000).toFixed(3), m.seq,
     m.pitch_deg, attitudeActive ? m.pitch_target_deg : "", m.pitch_rate_dps,
     m.roll_deg, attitudeActive ? m.roll_target_deg : "", m.roll_rate_dps, m.heading_deg,
-    m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us, m.pwm_s2_us,
+    m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us,
+    s1Deflection === null ? "" : s1Deflection.toFixed(3),
+    s4Deflection === null ? "" : s4Deflection.toFixed(3), m.pwm_s2_us,
     gpsFix ? m.gps.lat_deg.toFixed(7) : "", gpsFix ? m.gps.lon_deg.toFixed(7) : "",
     ...blackbox.config,
   ]);
@@ -609,6 +646,10 @@ function update(m) {
   updateCruiseState(m.ibus_ch);
   document.getElementById("pwm-s1").innerHTML = fmt(m.pwm_s1_us, 0, "µs");
   document.getElementById("pwm-s4").innerHTML = fmt(m.pwm_s4_us, 0, "µs");
+  const s1Deflection = surfaceDeflection("s1", m.pwm_s1_us, cfgLoaded),
+        s4Deflection = surfaceDeflection("s4", m.pwm_s4_us, cfgLoaded);
+  document.getElementById("deflection-s1").innerHTML = s1Deflection === null ? "–" : signedFmt(s1Deflection, 1, "°");
+  document.getElementById("deflection-s4").innerHTML = s4Deflection === null ? "–" : signedFmt(s4Deflection, 1, "°");
   document.getElementById("pwm-s2").innerHTML = fmt(m.pwm_s2_us, 0, "µs");
 }
 

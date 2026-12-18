@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pilot_3 web dashboard -- a browser presentation of the Telemetry struct
+"""Pilot3D experimental web dashboard -- a browser presentation of the Telemetry struct
 the firmware publishes.
 
 Two transports:

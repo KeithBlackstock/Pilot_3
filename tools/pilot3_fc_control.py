@@ -28,15 +28,24 @@ NM = Path(r"C:\Program Files (x86)\GNU Arm Embedded Toolchain\10 2021.10\bin\arm
 # Field order/limits mirror attitude_level::Config and its sanitizer.
 FIELDS = ("pitch_kp", "roll_kp", "pitch_kd", "roll_kd", "pitch_ff", "roll_ff",
           "pitch_sign", "roll_sign", "max_pitch_deg", "max_roll_deg", "deadband_us",
-          "max_output_us", "trim_pitch_deg", "trim_pitch_us")
+          "max_output_us", "trim_pitch_deg", "trim_pitch_us",
+          "s1_up_pwm_us", "s1_up_deg", "s1_neutral_pwm_us", "s1_neutral_deg",
+          "s1_down_pwm_us", "s1_down_deg", "s4_up_pwm_us", "s4_up_deg",
+          "s4_neutral_pwm_us", "s4_neutral_deg", "s4_down_pwm_us", "s4_down_deg")
 LIMITS = {
     "pitch_kp": (0.0, 20.0), "roll_kp": (0.0, 20.0),
-    "pitch_kd": (0.0, 5.0), "roll_kd": (0.0, 5.0),
+    "pitch_kd": (0.0, 0.1), "roll_kd": (0.0, 0.1),
     "pitch_ff": (0.0, 1.0), "roll_ff": (0.0, 1.0),
     "pitch_sign": (-1.0, 1.0), "roll_sign": (-1.0, 1.0),
     "max_pitch_deg": (0.0, 60.0), "max_roll_deg": (0.0, 60.0),
     "deadband_us": (0.0, 200.0), "max_output_us": (0.0, 500.0),
     "trim_pitch_deg": (-60.0, 60.0), "trim_pitch_us": (-200.0, 200.0),
+    "s1_up_pwm_us": (0.0, 2100.0), "s1_up_deg": (-90.0, 90.0),
+    "s1_neutral_pwm_us": (0.0, 2100.0), "s1_neutral_deg": (-90.0, 90.0),
+    "s1_down_pwm_us": (0.0, 2100.0), "s1_down_deg": (-90.0, 90.0),
+    "s4_up_pwm_us": (0.0, 2100.0), "s4_up_deg": (-90.0, 90.0),
+    "s4_neutral_pwm_us": (0.0, 2100.0), "s4_neutral_deg": (-90.0, 90.0),
+    "s4_down_pwm_us": (0.0, 2100.0), "s4_down_deg": (-90.0, 90.0),
 }
 RAM_LO, RAM_HI = 0x20000000, 0x2000C000
 
@@ -65,6 +74,18 @@ def validate(values):
         if name.endswith("_sign"):
             v = -1.0 if v < 0 else 1.0
         out[name] = v
+    for surface in ("s1", "s4"):
+        values = [out[f"{surface}_{point}_{kind}"] for point in ("up", "neutral", "down")
+                  for kind in ("pwm_us", "deg")]
+        if all(v == 0.0 for v in values):
+            continue
+        up_pwm, up_deg, neutral_pwm, neutral_deg, down_pwm, down_deg = values
+        if min(up_pwm, neutral_pwm, down_pwm) < 900.0:
+            raise ControlError(f"{surface}: calibrated PWM references must be 900-2100 us, or all zero")
+        if not ((up_pwm < neutral_pwm < down_pwm) or (down_pwm < neutral_pwm < up_pwm)):
+            raise ControlError(f"{surface}: neutral PWM must lie strictly between full-up and full-down")
+        if not up_deg > neutral_deg > down_deg:
+            raise ControlError(f"{surface}: angles must be full-up > neutral > full-down (signed degrees)")
     return out
 
 
