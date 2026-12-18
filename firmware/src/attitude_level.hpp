@@ -14,7 +14,8 @@
 // the attitude loop. FF adds ff * normalized_stick * 500 us on each axis.
 // Pitch and same-direction roll FF scale by clamp(1 - |angle| / max_angle, 0, 1);
 // opposite-direction roll FF stays untapered to preserve rollout authority.
-// PATH's direct roll and pitch angle requests omit FF. All gains are dashboard-tunable.
+// PATH's angle requests get the same FF, from the stick position that would have
+// made the same request (see feedforward). All gains are dashboard-tunable.
 //
 // V-tail: pitch is the differential S1/S4 term (ch2), roll is the common term
 // (ch1) -- see the mix comment in main.cpp (3CH: yaw induces roll).
@@ -155,6 +156,24 @@ inline float soft_p(float kp, float err_deg) {
     return kp * err_deg * mag / (mag + kSoftCenterDeg);
 }
 
+// Feedforward in us for a normalized stick, real (track) or equivalent (PATH's
+// angle requests). No sign multiplication: the stick is already in surface
+// direction. Same-direction commands taper on absolute measured attitude: full
+// at level, zero at the configured maximum and beyond. With full_unwind, FF
+// stays untapered when the stick opposes the angle.
+inline float feedforward(float stick, float angle_deg, float max_angle_deg, float ff, bool full_unwind) {
+    float angle_mag = angle_deg < 0.0f ? -angle_deg : angle_deg;
+    float taper = max_angle_deg > 0.0f ? 1.0f - angle_mag / max_angle_deg : 0.0f;
+    taper = clamp_range(taper, 0.0f, 1.0f);
+    if (full_unwind && stick * angle_deg < 0.0f) taper = 1.0f;
+    return ff * stick * kStickFullUs * taper;
+}
+
+// The stick position that would request offset_deg from trim.
+inline float equivalent_stick(float offset_deg, float max_angle_deg, float sign) {
+    return max_angle_deg > 0.0f ? clamp_range(sign * offset_deg / max_angle_deg, -1.0f, 1.0f) : 0.0f;
+}
+
 inline float track(const Config& c, float stick_offset_us, float angle_deg, float rate_dps,
                    float max_angle_deg, float sign, float kp, float kd, float ff, float trim_deg,
                    float stick_reference_angle_deg, float* target_deg = nullptr,
@@ -163,43 +182,40 @@ inline float track(const Config& c, float stick_offset_us, float angle_deg, floa
     // Trim is a real angle (not scaled by sign) added to the stick's request.
     float request_deg = sign * stick * max_angle_deg + trim_deg;
     if (target_deg) *target_deg = request_deg;
-    // FF is shaped stick pass-through, so unlike the angle request and P-D
-    // terms it needs no sign multiplication. Taper same-direction commands on
-    // absolute measured attitude: full at level, zero at the configured maximum
-    // and beyond. Roll preserves full FF when the stick opposes the bank.
-    float angle_mag = angle_deg < 0.0f ? -angle_deg : angle_deg;
-    float ff_taper = max_angle_deg > 0.0f ? 1.0f - angle_mag / max_angle_deg : 0.0f;
-    ff_taper = clamp_range(ff_taper, 0.0f, 1.0f);
-    if (full_unwind_ff && stick_offset_us * angle_deg < 0.0f) ff_taper = 1.0f;
     float out = -sign * (soft_p(kp, angle_deg - request_deg) + kd * rate_dps)
-              + ff * stick * kStickFullUs * ff_taper;
+              + feedforward(stick, angle_deg, max_angle_deg, ff, full_unwind_ff);
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
     return out;
 }
 
 // Roll loop driven by an angle request (deg, filter frame: right wing down
-// positive) instead of a stick offset -- used by PATH. Same P-D law and
-// output limit as track(), but deliberately no raw-stick FF; the request is
+// positive) instead of a stick offset -- used by PATH. Same P-D law, FF and
+// output limit as track(), with FF on the equivalent stick; the request is
 // clamped to max_roll_deg.
 inline float roll_angle(const Config& c, float request_deg, float roll_deg, float roll_rate_dps,
                         float* target_deg = nullptr) {
     request_deg = clamp_range(request_deg, -c.max_roll_deg, c.max_roll_deg);
     if (target_deg) *target_deg = request_deg;
-    float out = -c.roll_sign * (soft_p(c.roll_kp, roll_deg - request_deg) + c.roll_kd * roll_rate_dps);
+    float out = -c.roll_sign * (soft_p(c.roll_kp, roll_deg - request_deg) + c.roll_kd * roll_rate_dps)
+              + feedforward(equivalent_stick(request_deg, c.max_roll_deg, c.roll_sign),
+                            roll_deg, c.max_roll_deg, c.roll_ff, true);
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
     return out;
 }
 
 // Pitch loop driven directly by an angle request -- used by PATH's altitude
-// controller. No stick FF and deliberately no request-angle clamp: PATH's
-// bank-compensated level trim plus flight-path angle is the request. Only the
-// normal servo-output authority limit applies.
+// controller. Deliberately no request-angle clamp: PATH's bank-compensated
+// level trim plus flight-path angle is the request. FF acts on the request's
+// offset from trim_pitch_deg, so c must carry the plain (uncompensated) trim.
+// Only the normal servo-output authority limit applies.
 inline float pitch_angle(const Config& c, float request_deg, float pitch_deg, float pitch_rate_dps,
                          float* target_deg = nullptr) {
     if (target_deg) *target_deg = request_deg;
-    float out = -c.pitch_sign * (soft_p(c.pitch_kp, pitch_deg - request_deg) + c.pitch_kd * pitch_rate_dps);
+    float out = -c.pitch_sign * (soft_p(c.pitch_kp, pitch_deg - request_deg) + c.pitch_kd * pitch_rate_dps)
+              + feedforward(equivalent_stick(request_deg - c.trim_pitch_deg, c.max_pitch_deg, c.pitch_sign),
+                            pitch_deg, c.max_pitch_deg, c.pitch_ff, false);
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
     return out;

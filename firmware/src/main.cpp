@@ -530,10 +530,10 @@ int main() {
                 // Bank request replaces the roll stick. Pitch adds the altitude
                 // controller's gamma to bank-compensated level trim, with no
                 // final angle clamp; only normal output authority limiting applies.
-                attitude_level::Config path_lvl = lvl;
-                path_lvl.trim_pitch_deg /= attitude_level::clamp_range(cos_roll, 0.5f, 1.0f);
+                float level_trim_deg = lvl.trim_pitch_deg
+                                     / attitude_level::clamp_range(cos_roll, 0.5f, 1.0f);
                 rud = static_cast<int16_t>(attitude_level::pitch_angle(
-                    path_lvl, path_lvl.trim_pitch_deg + po.gamma_deg,
+                    lvl, level_trim_deg + po.gamma_deg,
                     filter.pitch_deg(), pitch_rate_d, &pitch_target_deg));
                 elev = static_cast<int16_t>(attitude_level::roll_angle(
                     lvl, po.bank_deg, filter.roll_deg(), roll_rate_d, &roll_target_deg));
