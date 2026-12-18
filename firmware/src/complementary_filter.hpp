@@ -19,11 +19,18 @@ public:
         float q = gy_dps * kDegToRad;
         float r = gz_dps * kDegToRad;
 
-        // In a coordinated turn, add the turn's lateral acceleration v*r/g to
-        // the gravity reference so its roll does not decay toward body level.
-        float turn_g = kNotionalSpeedMps * r / kGravityMps2;
-        accel_roll_deg_  = std::atan2(ay_g + turn_g, az_g) * kRadToDeg;
-        accel_pitch_deg_ = std::atan2(-ax_g, std::sqrt(ay_g * ay_g + az_g * az_g)) * kRadToDeg;
+        // Cancel a coordinated turn's centripetal acceleration from the gravity
+        // reference: +v*r/g on body Y, -v*q/g on body Z. The Z term uses only
+        // the part of q that comes from rotation about the vertical (turn rate
+        // times the down vector's body-Y component), because raw q would also
+        // treat ordinary pitching as a turn.
+        float turn_rate = dot({p, q, r}, dcm_[2]);
+        float turn_y_g = kNotionalSpeedMps * r / kGravityMps2;
+        float turn_z_g = kNotionalSpeedMps * turn_rate * dcm_[2].y / kGravityMps2;
+        Vec3 corrected = {ax_g, ay_g + turn_y_g, az_g - turn_z_g};
+        accel_roll_deg_  = std::atan2(corrected.y, corrected.z) * kRadToDeg;
+        accel_pitch_deg_ = std::atan2(-corrected.x,
+                                      std::sqrt(corrected.y * corrected.y + corrected.z * corrected.z)) * kRadToDeg;
 
         // The third DCM row is navigation-down expressed in the body frame.
         // Move it toward the compensated gravity vector with a body-frame rotation;
@@ -31,7 +38,6 @@ public:
         float mag_g = std::sqrt(ax_g * ax_g + ay_g * ay_g + az_g * az_g);
         float w = 1.0f - std::fabs(mag_g - 1.0f) / kAccelBandG;
         if (w > 0.0f) {  // also rejects NaN and a zero accel vector
-            Vec3 corrected = {ax_g, ay_g + turn_g, az_g};
             Vec3 error = cross(normalized(corrected), dcm_[2]);
             float gain = kTiltGainPerS * w;
             p += gain * error.x;
@@ -54,7 +60,7 @@ public:
     float pitch_deg() const { return pitch_deg_; }
 
     // Accel-derived angles from the most recent update() (no gyro integration);
-    // roll includes coordinated-turn compensation.
+    // both include coordinated-turn compensation.
     float accel_roll_deg() const { return accel_roll_deg_; }
     float accel_pitch_deg() const { return accel_pitch_deg_; }
 
