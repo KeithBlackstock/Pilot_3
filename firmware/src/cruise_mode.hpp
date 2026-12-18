@@ -47,7 +47,7 @@ struct Config {
     float target_mps;      // ground-speed setpoint
 };
 
-constexpr Config kDefaults = {50.0f, 1300.0f, 1900.0f, 12.0f};  // CRUISE-DEFAULTS-LINE
+constexpr Config kDefaults = {50.0f, 1300.0f, 1900.0f, 14.0f};  // CRUISE-DEFAULTS-LINE
 
 constexpr float kMaxKp = 500.0f;
 constexpr float kMaxTargetMps = 40.0f;
