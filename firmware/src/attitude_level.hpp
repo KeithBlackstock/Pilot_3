@@ -3,7 +3,7 @@
 // feedforward. Stateless (no integrator, no filter state). The P term uses the
 // complementary-filter angle (gyro-led short term, so brief linear accelerations
 // from launch/throttle/vibration are mostly rejected). D divides P by
-// 1 + kd * |rate|, reducing corrective authority as rotation speed rises without
+// 1 + ka * |rate|, reducing corrective authority as rotation speed rises without
 // adding a rate-driven surface command. FF provides immediate stick response.
 // The combined output has one authority clamp, with no rate limits or cascaded loops.
 //
@@ -24,7 +24,7 @@
 // after the axis fix in main.cpp): a surface offset u moves the angle in the direction of
 // `sign * u`, so the request for a stick offset s is `sign * s_norm * max`
 // and the attenuated-P output is -sign * kp * (angle - request) /
-// (1 + kd * |rate|). FF is
+// (1 + ka * |rate|). FF is
 // then added with the applicable taper, without another sign multiplication.
 // A stick pushed the way it would push the surface asks for the angle that
 // surface would produce. The gyro rate shares the angle's sign convention
@@ -43,8 +43,8 @@ namespace attitude_level {
 struct Config {
     float pitch_kp;       // us of surface per degree of angle error
     float roll_kp;
-    float pitch_kd;       // inverse Euler-rate units; P divisor is 1 + kd * |rate|
-    float roll_kd;
+    float pitch_ka;       // inverse Euler-rate units; P divisor is 1 + ka * |rate|
+    float roll_ka;
     float pitch_ff;       // normalized-stick fraction at level, before FF taper
     float roll_ff;
     float pitch_sign;     // only the sign matters (<0 inverts)
@@ -82,7 +82,7 @@ constexpr float kRateLpfHz = 40.0f;
 constexpr float kStickSoftCenterDeg = 5.0f;
 
 constexpr float kMaxKp = 20.0f;
-constexpr float kMaxKd = 0.1f;
+constexpr float kMaxKa = 0.1f;
 constexpr float kMaxFf = 1.0f;
 constexpr float kMaxAngleDeg = 60.0f;
 constexpr float kMaxDeadbandUs = 200.0f;
@@ -109,8 +109,8 @@ inline Config snapshot() {
     Config c;
     c.pitch_kp      = clamp_range(g_attitude_config.pitch_kp, 0.0f, kMaxKp);
     c.roll_kp       = clamp_range(g_attitude_config.roll_kp, 0.0f, kMaxKp);
-    c.pitch_kd      = clamp_range(g_attitude_config.pitch_kd, 0.0f, kMaxKd);
-    c.roll_kd       = clamp_range(g_attitude_config.roll_kd, 0.0f, kMaxKd);
+    c.pitch_ka      = clamp_range(g_attitude_config.pitch_ka, 0.0f, kMaxKa);
+    c.roll_ka       = clamp_range(g_attitude_config.roll_ka, 0.0f, kMaxKa);
     c.pitch_ff      = clamp_range(g_attitude_config.pitch_ff, 0.0f, kMaxFf);
     c.roll_ff       = clamp_range(g_attitude_config.roll_ff, 0.0f, kMaxFf);
     c.pitch_sign    = g_attitude_config.pitch_sign < 0.0f ? -1.0f : 1.0f;
@@ -174,12 +174,12 @@ inline float stick_norm(const Config& c, float stick_offset_us, float reference_
     return stick_offset_us < 0.0f ? -n : n;
 }
 
-// Linear P attenuated by rotation speed. At |rate_dps| == 1 / kd the P output
-// is halved; kd == 0 disables attenuation. Using rate magnitude makes the
+// Linear P attenuated by rotation speed. At |rate_dps| == 1 / ka the P output
+// is halved; ka == 0 disables attenuation. Using rate magnitude makes the
 // caution response independent of rotation direction.
-inline float attenuated_p(float kp, float err_deg, float kd, float rate_dps) {
+inline float attenuated_p(float kp, float err_deg, float ka, float rate_dps) {
     float rate_mag = rate_dps < 0.0f ? -rate_dps : rate_dps;
-    return kp * err_deg / (1.0f + kd * rate_mag);
+    return kp * err_deg / (1.0f + ka * rate_mag);
 }
 
 // Feedforward in us for a normalized stick, real (track) or equivalent (PATH's
@@ -201,14 +201,14 @@ inline float equivalent_stick(float offset_deg, float max_angle_deg, float sign)
 }
 
 inline float track(const Config& c, float stick_offset_us, float angle_deg, float rate_dps,
-                   float max_angle_deg, float sign, float kp, float kd, float ff, float trim_deg,
+                   float max_angle_deg, float sign, float kp, float ka, float ff, float trim_deg,
                    float stick_reference_angle_deg, float* target_deg = nullptr,
                    bool full_unwind_ff = false) {
     float stick = stick_norm(c, stick_offset_us, stick_reference_angle_deg);
     // Trim is a real angle (not scaled by sign) added to the stick's request.
     float request_deg = sign * stick * max_angle_deg + trim_deg;
     if (target_deg) *target_deg = request_deg;
-    float out = -sign * attenuated_p(kp, angle_deg - request_deg, kd, rate_dps)
+    float out = -sign * attenuated_p(kp, angle_deg - request_deg, ka, rate_dps)
               + feedforward(stick, angle_deg, max_angle_deg, ff, full_unwind_ff);
     if (out > c.max_output_us) return c.max_output_us;
     if (out < -c.max_output_us) return -c.max_output_us;
@@ -224,7 +224,7 @@ inline float roll_angle(const Config& c, float request_deg, float roll_deg, floa
     request_deg = clamp_range(request_deg, -c.max_roll_deg, c.max_roll_deg);
     if (target_deg) *target_deg = request_deg;
     float out = -c.roll_sign * attenuated_p(c.roll_kp, roll_deg - request_deg,
-                                            c.roll_kd, roll_rate_dps)
+                                            c.roll_ka, roll_rate_dps)
               + feedforward(equivalent_stick(request_deg, c.max_roll_deg, c.roll_sign),
                             roll_deg, c.max_roll_deg, c.roll_ff, true);
     if (out > c.max_output_us) return c.max_output_us;
@@ -241,7 +241,7 @@ inline float pitch_angle(const Config& c, float request_deg, float pitch_deg, fl
                          float* target_deg = nullptr) {
     if (target_deg) *target_deg = request_deg;
     float out = -c.pitch_sign * attenuated_p(c.pitch_kp, pitch_deg - request_deg,
-                                             c.pitch_kd, pitch_rate_dps)
+                                             c.pitch_ka, pitch_rate_dps)
               + feedforward(equivalent_stick(request_deg - c.trim_pitch_deg, c.max_pitch_deg, c.pitch_sign),
                             pitch_deg, c.max_pitch_deg, c.pitch_ff, false);
     if (out > c.max_output_us) return c.max_output_us;
@@ -252,13 +252,13 @@ inline float pitch_angle(const Config& c, float request_deg, float pitch_deg, fl
 inline float pitch(const Config& c, float stick_offset_us, float pitch_deg, float pitch_rate_dps,
                    float* target_deg = nullptr) {
     return track(c, stick_offset_us, pitch_deg, pitch_rate_dps,
-                 c.max_pitch_deg, c.pitch_sign, c.pitch_kp, c.pitch_kd, c.pitch_ff,
+                 c.max_pitch_deg, c.pitch_sign, c.pitch_kp, c.pitch_ka, c.pitch_ff,
                  c.trim_pitch_deg, kDefaults.max_pitch_deg, target_deg);
 }
 inline float roll(const Config& c, float stick_offset_us, float roll_deg, float roll_rate_dps,
                   float* target_deg = nullptr) {
     return track(c, stick_offset_us, roll_deg, roll_rate_dps,
-                 c.max_roll_deg, c.roll_sign, c.roll_kp, c.roll_kd, c.roll_ff, 0.0f,
+                 c.max_roll_deg, c.roll_sign, c.roll_kp, c.roll_ka, c.roll_ff, 0.0f,
                  kDefaults.max_roll_deg, target_deg, true);
 }
 

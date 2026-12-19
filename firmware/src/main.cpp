@@ -40,7 +40,7 @@ volatile Telemetry g_telemetry __attribute__((section(".telemetry"))) = {};
 // Live-tunable leveler config; the dashboard finds it by symbol name.
 volatile attitude_level::Config g_attitude_config = {
     attitude_level::kDefaults.pitch_kp,    attitude_level::kDefaults.roll_kp,
-    attitude_level::kDefaults.pitch_kd,    attitude_level::kDefaults.roll_kd,
+    attitude_level::kDefaults.pitch_ka,    attitude_level::kDefaults.roll_ka,
     attitude_level::kDefaults.pitch_ff,    attitude_level::kDefaults.roll_ff,
     attitude_level::kDefaults.pitch_sign,  attitude_level::kDefaults.roll_sign,
     attitude_level::kDefaults.max_pitch_deg, attitude_level::kDefaults.max_roll_deg,
