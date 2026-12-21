@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- Pilot3D experimental live dashboard. Served by tools/pilot3_dashboard.py,
+<!-- Pilot3A experimental live dashboard. Served by tools/pilot3_dashboard.py,
      which also pushes telemetry JSON over WebSocket. No build step. The
      Waypoints map loads Leaflet from cdnjs and tiles from OpenStreetMap
      (needs internet); the rest of the page works without it. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Pilot3D Dashboard</title>
+<title>Pilot3A Dashboard</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <style>
@@ -78,7 +78,7 @@
 </head>
 <body>
 <header>
-  <h1>Pilot3D <span style="font-size:12px;color:var(--warn)">experimental</span></h1>
+  <h1>Pilot3A <span style="font-size:12px;color:var(--warn)">experimental</span></h1>
   <span id="status"><span class="dot"></span><span id="status-text">connecting…</span></span>
 </header>
 
@@ -235,7 +235,7 @@
 
   <section class="card">
     <h2>Firmware</h2>
-    <button class="danger" id="btn-flash">Compile &amp; Flash Pilot3D</button>
+    <button class="danger" id="btn-flash">Compile &amp; Flash Pilot3A</button>
     <div class="note">Target: this branch's firmware/ directory and pilot3_fw.elf.</div>
     <div class="note" id="job-note">Builds the experimental firmware and flashes the connected FC over SWD.</div>
     <pre id="joblog" hidden></pre>

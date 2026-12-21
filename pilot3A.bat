@@ -4,13 +4,13 @@ set OPENOCD_BIN=C:\Users\goats\AppData\Local\Microsoft\WinGet\Packages\xpack-dev
 set PYTHON=C:\Users\goats\AppData\Local\Programs\Python\Python313\python.exe
 set DASHBOARD_ARGS=--http-port 8090 --ws-port 8091
 
-REM Pilot3D experimental dashboard. Compile & Flash always builds and flashes
+REM Pilot3A experimental dashboard. Compile & Flash always builds and flashes
 REM the firmware in this branch's own firmware directory.
 REM   1 = SWD: starts OpenOCD if needed, runs the dashboard, cleans up the
 REM       OpenOCD it started (needs the ST-Link attached).
 REM   2 = WiFi via ESP-01S transparent TCP (PC listens on port 8082).
 
-echo Pilot3D Dashboard - experimental rate-attenuated P branch
+echo Pilot3A Dashboard - experimental rate-attenuated P branch
 echo Firmware target: %~dp0firmware
 echo Browser address: http://127.0.0.1:8090/
 echo   1 = SWD (ST-Link)
@@ -24,7 +24,7 @@ set STARTED_OPENOCD=
 tasklist /FI "IMAGENAME eq openocd.exe" 2>nul | find /I "openocd.exe" >nul
 if errorlevel 1 (
     echo Starting OpenOCD...
-    start "OpenOCD - Pilot_3D" /min "%OPENOCD_BIN%\openocd.exe" -f interface\stlink.cfg -f target\stm32f3x.cfg -c "adapter speed 950"
+    start "OpenOCD - Pilot_3A" /min "%OPENOCD_BIN%\openocd.exe" -f interface\stlink.cfg -f target\stm32f3x.cfg -c "adapter speed 950"
     set STARTED_OPENOCD=1
     ping -n 4 127.0.0.1 >nul
 ) else (
