@@ -69,7 +69,7 @@ struct Config {
     float s4_down_deg;
 };
 
-constexpr Config kDefaults = {3.0f, 1.5f, 0.01f, 0.01f, 0.3f, 0.2f, -1.0f, 1.0f, 20.0f, 35.0f, 30.0f, 250.0f, 6.0f, 125.0f, 1160.0f, 20.0f, 1350.0f, 15.0f, 1540.0f, 0.0f, 1840.0f, 20.0f, 1650.0f, 15.0f, 1460.0f, 0.0f};  // DEFAULTS-LINE
+constexpr Config kDefaults = {3.0f, 1.5f, 0.01f, 0.01f, 0.3f, 0.2f, -1.0f, 1.0f, 20.0f, 35.0f, 30.0f, 250.0f, 6.0f, 50.0f, 1160.0f, 20.0f, 1350.0f, 15.0f, 1540.0f, 0.0f, 1840.0f, 20.0f, 1650.0f, 15.0f, 1460.0f, 0.0f};  // DEFAULTS-LINE
 
 // Cutoff of the one-pole low-pass on the gyro rate fed to P attenuation (see
 // RateLpf). Deliberately not a live tunable: a mild fixed value (~4 ms of lag)
