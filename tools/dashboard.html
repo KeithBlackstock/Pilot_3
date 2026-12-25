@@ -169,7 +169,7 @@
   <section class="card">
     <h2>Blackbox</h2>
     <button class="primary" id="btn-blackbox">Record 60 seconds</button>
-    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, their filtered Euler rates, heading, ground speed, barometric altitude, servo and throttle outputs, GPS position, and the active SAM gains and angle limits to a CSV file.</div>
+    <div class="note" id="blackbox-note">Captures measured and target pitch/roll, their filtered Euler rates, heading, ground speed, barometric altitude and climb rate, servo and throttle outputs, GPS position, and the active SAM gains and angle limits to a CSV file.</div>
   </section>
 
   <section class="card">
@@ -210,6 +210,8 @@
     <button class="primary" id="btn-apply">Apply live</button>
     <button id="btn-reload">Reload from FC</button>
     <button id="btn-save">Save as firmware defaults</button>
+    <br>
+    <button id="btn-apply-defaults">Apply Defaults</button>
     <div class="note" id="cfg-note">Live values are lost on reset unless saved as defaults and flashed.</div>
   </section>
 
@@ -365,6 +367,7 @@ function surfaceDeflection(surface, pwm, v) {
 document.getElementById("btn-apply").onclick = () => { const v = validValues(); if (v) sendCmd({ cmd: "set_config", values: v }); };
 document.getElementById("btn-reload").onclick = () => sendCmd({ cmd: "get_config" });
 document.getElementById("btn-save").onclick = () => { const v = validValues(); if (v) sendCmd({ cmd: "save_defaults", values: v }); };
+document.getElementById("btn-apply-defaults").onclick = () => sendCmd({ cmd: "apply_defaults" });
 
 // ---- cruise card config (speed hold plus PATH altitude gains) ----
 const CRZ_FIELDS = ["target_mps", "kp_us_per_mps", "k_h", "climb_max_mps", "descent_max_mps", "min_throttle_us", "max_throttle_us"];
@@ -523,7 +526,7 @@ function finishBlackbox() {
     return;
   }
 
-  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "pitch_rate_dps", "roll_deg", "roll_target_deg", "roll_rate_dps", "heading_deg", "ground_speed_mps", "baro_altitude_m", "pwm_s1_us", "pwm_s4_us", "s1_deflection_deg", "s4_deflection_deg", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg", ...BLACKBOX_CONFIG_FIELDS];
+  const header = ["elapsed_s", "seq", "pitch_deg", "pitch_target_deg", "pitch_rate_dps", "roll_deg", "roll_target_deg", "roll_rate_dps", "heading_deg", "ground_speed_mps", "baro_altitude_m", "baro_climb_mps", "pwm_s1_us", "pwm_s4_us", "s1_deflection_deg", "s4_deflection_deg", "pwm_s2_us", "gps_lat_deg", "gps_lon_deg", ...BLACKBOX_CONFIG_FIELDS];
   const csv = [header, ...capture.rows].map(row => row.join(",")).join("\r\n") + "\r\n";
   const samples = capture.rows.length;
   const partial = capture.disconnected || capture.gaps;
@@ -552,7 +555,7 @@ function captureBlackbox(m) {
     ((now - blackbox.startedAt) / 1000).toFixed(3), m.seq,
     m.pitch_deg, attitudeActive ? m.pitch_target_deg : "", m.pitch_rate_dps,
     m.roll_deg, attitudeActive ? m.roll_target_deg : "", m.roll_rate_dps, m.heading_deg,
-    m.ground_speed_mps, m.baro_altitude_m, m.pwm_s1_us, m.pwm_s4_us,
+    m.ground_speed_mps, m.baro_altitude_m, m.baro_climb_mps, m.pwm_s1_us, m.pwm_s4_us,
     s1Deflection === null ? "" : s1Deflection.toFixed(3),
     s4Deflection === null ? "" : s4Deflection.toFixed(3), m.pwm_s2_us,
     gpsFix ? m.gps.lat_deg.toFixed(7) : "", gpsFix ? m.gps.lon_deg.toFixed(7) : "",

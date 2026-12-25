@@ -51,7 +51,7 @@ RAM_LO, RAM_HI = 0x20000000, 0x2000C000
 
 LINE_RE = re.compile(r"0x[0-9a-fA-F]+:\s+((?:[0-9a-fA-F]{8}\s*)+)")
 DEFAULTS_RE = re.compile(
-    r"(constexpr Config kDefaults = \{)[^}]*(\};  // DEFAULTS-LINE)")
+    r"(constexpr Config kDefaults = \{)([^}]*)(\};  // DEFAULTS-LINE)")
 
 
 class ControlError(Exception):
@@ -236,6 +236,24 @@ def write_baro_ref(link, pressure_pa):
         raise ControlError("baro reference read back wrong")
 
 
+def read_defaults():
+    """Read the saved kDefaults values from attitude_level.hpp."""
+    with open(HEADER, encoding="utf-8", newline="") as f:
+        text = f.read()
+    match = DEFAULTS_RE.search(text)
+    if match is None:
+        raise ControlError("could not find the DEFAULTS-LINE in attitude_level.hpp")
+    items = [item.strip() for item in match.group(2).split(",")]
+    if len(items) != len(FIELDS):
+        raise ControlError(f"expected {len(FIELDS)} default values, found {len(items)}")
+    try:
+        values = [float(item[:-1] if item.endswith(("f", "F")) else item)
+                  for item in items]
+    except ValueError:
+        raise ControlError("could not parse kDefaults in attitude_level.hpp")
+    return validate(dict(zip(FIELDS, values)))
+
+
 def save_defaults(values):
     """Rewrite the kDefaults line in attitude_level.hpp so the next build
     boots with these values."""
@@ -243,7 +261,7 @@ def save_defaults(values):
     with open(HEADER, encoding="utf-8", newline="") as f:  # newline="": keep the file's line endings
         text = f.read()
     items = ", ".join(_cfloat(values[n]) for n in FIELDS)
-    new, n = DEFAULTS_RE.subn(lambda m: f"{m.group(1)}{items}{m.group(2)}", text)
+    new, n = DEFAULTS_RE.subn(lambda m: f"{m.group(1)}{items}{m.group(3)}", text)
     if n != 1:
         raise ControlError("could not find the DEFAULTS-LINE in attitude_level.hpp")
     with open(HEADER, "w", encoding="utf-8", newline="") as f:
