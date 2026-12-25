@@ -195,6 +195,8 @@
     <button class="primary" id="btn-apply">Apply live</button>
     <button id="btn-reload">Reload from FC</button>
     <button id="btn-save">Save as firmware defaults</button>
+    <br>
+    <button id="btn-apply-defaults">Apply Defaults</button>
     <div class="note" id="cfg-note">Live values are lost on reset unless saved as defaults and flashed.</div>
   </section>
 
@@ -332,6 +334,7 @@ function validValues() {
 document.getElementById("btn-apply").onclick = () => { const v = validValues(); if (v) sendCmd({ cmd: "set_config", values: v }); };
 document.getElementById("btn-reload").onclick = () => sendCmd({ cmd: "get_config" });
 document.getElementById("btn-save").onclick = () => { const v = validValues(); if (v) sendCmd({ cmd: "save_defaults", values: v }); };
+document.getElementById("btn-apply-defaults").onclick = () => sendCmd({ cmd: "apply_defaults" });
 
 // ---- cruise card config (speed hold plus PATH altitude gains) ----
 const CRZ_FIELDS = ["target_mps", "kp_us_per_mps", "k_h", "climb_max_mps", "descent_max_mps", "min_throttle_us", "max_throttle_us"];

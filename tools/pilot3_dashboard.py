@@ -459,6 +459,10 @@ class Controller:
                 values = fc.write_config(self._require_link(), msg.get("values", {}))
                 self.live = values
                 self._config(values, "applied live (lost on reset unless saved)")
+            elif cmd == "apply_defaults":
+                values = fc.write_config(self._require_link(), fc.read_defaults())
+                self.live = values
+                self._config(values, "applied saved firmware defaults live")
             elif cmd == "save_defaults":
                 values = fc.validate(msg.get("values", {}))
                 fc.save_defaults(values)
